@@ -1,0 +1,178 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+version: 0.3.0.dev0
+name: sales_gold
+description: Tables imported from Microsoft Fabric lakehouse 'gold' in workspace 'Sales'.
+datasets:
+- name: orders
+  source: gold.dbo.orders
+  fields:
+  - name: order_id
+    expression:
+      sql: order_id
+    datatype: Integer
+    description: Unique order identifier
+    dimension:
+      is_time: false
+    nonportable_extensions:
+    - vendor_name: FABRIC
+      data:
+        delta_type: long
+        nullable: false
+  - name: order_date
+    expression:
+      sql: order_date
+    datatype: Date
+    dimension:
+      is_time: true
+    nonportable_extensions:
+    - vendor_name: FABRIC
+      data:
+        delta_type: date
+        nullable: true
+  - name: amount
+    expression:
+      sql: amount
+    datatype: Decimal
+    dimension:
+      is_time: false
+    nonportable_extensions:
+    - vendor_name: FABRIC
+      data:
+        delta_type: decimal(10,2)
+        nullable: true
+  - name: updated_at
+    expression:
+      sql: updated_at
+    datatype: DateTimeTz
+    dimension:
+      is_time: true
+    nonportable_extensions:
+    - vendor_name: FABRIC
+      data:
+        delta_type: timestamp
+        nullable: true
+  - name: noted_at
+    expression:
+      sql: noted_at
+    datatype: DateTime
+    dimension:
+      is_time: true
+    nonportable_extensions:
+    - vendor_name: FABRIC
+      data:
+        delta_type: timestamp_ntz
+        nullable: true
+  - name: note
+    expression:
+      sql: note
+    datatype: String
+    dimension:
+      is_time: false
+    nonportable_extensions:
+    - vendor_name: FABRIC
+      data:
+        delta_type: string
+        nullable: true
+  - name: payload
+    expression:
+      sql: payload
+    datatype: Opaque
+    dimension:
+      is_time: false
+    nonportable_extensions:
+    - vendor_name: FABRIC
+      data:
+        delta_type: struct<kind:string>
+        nullable: true
+  - name: active
+    expression:
+      sql: active
+    datatype: Boolean
+    dimension:
+      is_time: false
+    nonportable_extensions:
+    - vendor_name: FABRIC
+      data:
+        delta_type: boolean
+        nullable: false
+  - name: ratio
+    expression:
+      sql: ratio
+    datatype: Float
+    dimension:
+      is_time: false
+    nonportable_extensions:
+    - vendor_name: FABRIC
+      data:
+        delta_type: double
+        nullable: true
+  nonportable_extensions:
+  - vendor_name: FABRIC
+    data:
+      schema: dbo
+      table_name: orders
+      table_type: Managed
+      format: Delta
+      location: abfss://11111111-1111-1111-1111-111111111111@onelake.dfs.fabric.microsoft.com/22222222-2222-2222-2222-222222222222/Tables/orders
+      partition_columns:
+      - order_date
+- name: accounts
+  source: gold.crm.accounts
+  fields:
+  - name: account_id
+    expression:
+      sql: account_id
+    datatype: Integer
+    dimension:
+      is_time: false
+    nonportable_extensions:
+    - vendor_name: FABRIC
+      data:
+        delta_type: long
+        nullable: false
+  - name: name
+    expression:
+      sql: name
+    datatype: String
+    dimension:
+      is_time: false
+    nonportable_extensions:
+    - vendor_name: FABRIC
+      data:
+        delta_type: string
+        nullable: true
+  nonportable_extensions:
+  - vendor_name: FABRIC
+    data:
+      schema: crm
+      table_name: accounts
+      table_type: Managed
+      format: Delta
+      location: abfss://11111111-1111-1111-1111-111111111111@onelake.dfs.fabric.microsoft.com/22222222-2222-2222-2222-222222222222/Tables/crm/accounts
+relationships: []
+metrics: []
+nonportable_extensions:
+- vendor_name: FABRIC
+  data:
+    workspace_id: 11111111-1111-1111-1111-111111111111
+    workspace_name: Sales
+    lakehouse_id: 22222222-2222-2222-2222-222222222222
+    lakehouse_name: gold
+    sql_endpoint: goldabc.datawarehouse.fabric.microsoft.com
+    sql_endpoint_status: Success

@@ -44,6 +44,10 @@ converter/dbt:
   - changed-files:
       - any-glob-to-any-file: 'dbt/**'
 
+converter/fabric:
+  - changed-files:
+      - any-glob-to-any-file: 'fabric/**'
+
 converter/gooddata:
   - changed-files:
       - any-glob-to-any-file: 'gooddata/**'

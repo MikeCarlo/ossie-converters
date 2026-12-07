@@ -194,6 +194,9 @@ converters:
   shacl:
     cwd: shacl
     skip: Converts Ossie ontology documents into SHACL shapes rather than the core semantic-model schema; requires a separate ontology matrix.
+  fabric:
+    cwd: fabric
+    skip: Reads a Microsoft Fabric lakehouse through the REST API. Offline connection snapshots are a CLI contract extension for tests; the file matrix does not call Fabric or grade that snapshot as a vendor semantic model.
   polaris:
     cwd: polaris
     skip: Requires a provisioned Polaris REST catalog; the file matrix does not create or modify live catalogs.

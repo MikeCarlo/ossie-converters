@@ -45,6 +45,7 @@ updates:
       - "/cube"
       - "/databricks"
       - "/dbt"
+      - "/fabric"
       - "/gooddata"
       - "/honeydew"
       - "/interop"

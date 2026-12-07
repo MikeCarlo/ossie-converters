@@ -1,0 +1,78 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# Offline Fabric connection snapshot. Import does not call the network.
+api: fabric-lakehouse
+model_name: sales_gold
+workspace_id: "11111111-1111-1111-1111-111111111111"
+lakehouse_id: "22222222-2222-2222-2222-222222222222"
+catalog:
+  workspace:
+    id: "11111111-1111-1111-1111-111111111111"
+    display_name: Sales
+  lakehouse:
+    id: "22222222-2222-2222-2222-222222222222"
+    display_name: gold
+    sql_endpoint: goldabc.datawarehouse.fabric.microsoft.com
+    sql_endpoint_status: Success
+  tables:
+    - name: orders
+      type: Managed
+      format: Delta
+      location: "abfss://11111111-1111-1111-1111-111111111111@onelake.dfs.fabric.microsoft.com/22222222-2222-2222-2222-222222222222/Tables/orders"
+      partition_columns: [order_date]
+      columns:
+        - name: order_id
+          type: long
+          nullable: false
+          description: Unique order identifier
+        - name: order_date
+          type: date
+          nullable: true
+        - name: amount
+          type: "decimal(10,2)"
+          nullable: true
+        - name: updated_at
+          type: timestamp
+          nullable: true
+        - name: noted_at
+          type: timestamp_ntz
+          nullable: true
+        - name: note
+          type: string
+          nullable: true
+        - name: payload
+          type: "struct<kind:string>"
+          nullable: true
+        - name: active
+          type: boolean
+          nullable: false
+        - name: ratio
+          type: double
+          nullable: true
+    - name: accounts
+      schema: crm
+      type: Managed
+      format: Delta
+      location: "abfss://11111111-1111-1111-1111-111111111111@onelake.dfs.fabric.microsoft.com/22222222-2222-2222-2222-222222222222/Tables/crm/accounts"
+      columns:
+        - name: account_id
+          type: long
+          nullable: false
+        - name: name
+          type: string
+          nullable: true
