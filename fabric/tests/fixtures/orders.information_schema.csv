@@ -1,0 +1,6 @@
+TABLE_SCHEMA,TABLE_NAME,COLUMN_NAME,DATA_TYPE,IS_NULLABLE,NUMERIC_PRECISION,NUMERIC_SCALE
+dbo,orders,order_id,bigint,NO,,
+dbo,orders,amount,decimal,YES,10,2
+dbo,orders,note,nvarchar,YES,,
+dbo,orders,updated_at,datetime2,YES,,
+dbo,orders,flag,bit,NO,,

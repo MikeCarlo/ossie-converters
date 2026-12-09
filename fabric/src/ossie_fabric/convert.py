@@ -134,18 +134,24 @@ def catalog_to_ossie(
     if not catalog.tables:
         raise ConversionError("lakehouse has no tables")
     notices: list[Notice] = []
-    chosen_name = model_name or catalog.lakehouse_name or "fabric_lakehouse"
+    chosen_name = model_name or catalog.lakehouse_name or (catalog.tables[0].name if catalog.tables else "")
     if not chosen_name.strip():
         raise ConversionError("model name is empty")
     if model_description:
         description = model_description
-    else:
+    elif catalog.lakehouse_name and catalog.workspace_name:
         description = (
             f"Tables imported from Microsoft Fabric lakehouse '{catalog.lakehouse_name}' "
             f"in workspace '{catalog.workspace_name}'."
         )
-    source_lakehouse = _source_part(catalog.lakehouse_name)
-    if source_lakehouse != catalog.lakehouse_name:
+    else:
+        described = catalog.tables[0]
+        description = (
+            f"Columns imported from a Fabric DESCRIBE export of "
+            f"'{described.schema}.{described.name}'."
+        )
+    source_lakehouse = _source_part(catalog.lakehouse_name) if catalog.lakehouse_name else ""
+    if catalog.lakehouse_name and source_lakehouse != catalog.lakehouse_name:
         notices.append(
             notice(
                 "model",
@@ -193,9 +199,12 @@ def catalog_to_ossie(
             field["nonportable_extensions"] = [{"vendor_name": VENDOR_NAME, "data": field_data}]
             _attach_preserved(field, preserved, ("fields", dataset_name, field_name))
             fields.append(field)
+        schema_name = _source_part(table.schema) or DEFAULT_SCHEMA
+        physical = _source_part(table.name)
+        source = f"{source_lakehouse}.{schema_name}.{physical}" if source_lakehouse else f"{schema_name}.{physical}"
         dataset: dict[str, object] = {
             "name": dataset_name,
-            "source": f"{source_lakehouse}.{_source_part(table.schema) or DEFAULT_SCHEMA}.{_source_part(table.name)}",
+            "source": source,
         }
         if table.description:
             dataset["description"] = table.description
@@ -216,12 +225,15 @@ def catalog_to_ossie(
         dataset["nonportable_extensions"] = [{"vendor_name": VENDOR_NAME, "data": dataset_data}]
         _attach_preserved(dataset, preserved, ("datasets", dataset_name))
         datasets.append(dataset)
-    model_data: dict[str, object] = {
-        "workspace_id": catalog.workspace_id,
-        "workspace_name": catalog.workspace_name,
-        "lakehouse_id": catalog.lakehouse_id,
-        "lakehouse_name": catalog.lakehouse_name,
-    }
+    model_data: dict[str, object] = {}
+    if catalog.workspace_id:
+        model_data["workspace_id"] = catalog.workspace_id
+    if catalog.workspace_name:
+        model_data["workspace_name"] = catalog.workspace_name
+    if catalog.lakehouse_id:
+        model_data["lakehouse_id"] = catalog.lakehouse_id
+    if catalog.lakehouse_name:
+        model_data["lakehouse_name"] = catalog.lakehouse_name
     if catalog.sql_endpoint:
         model_data["sql_endpoint"] = catalog.sql_endpoint
     if catalog.sql_endpoint_status:
@@ -233,8 +245,9 @@ def catalog_to_ossie(
         "datasets": datasets,
         "relationships": [],
         "metrics": [],
-        "nonportable_extensions": [{"vendor_name": VENDOR_NAME, "data": model_data}],
     }
+    if model_data:
+        ossie["nonportable_extensions"] = [{"vendor_name": VENDOR_NAME, "data": model_data}]
     _attach_preserved(ossie, preserved, ("model",))
     if passthrough:
         _apply_passthrough(ossie, passthrough, notices)
@@ -255,8 +268,8 @@ def _catalog_from_document(document: Mapping[str, object], notices: list[Notice]
         _warn_unknown(lakehouse, _LAKEHOUSE_KEYS, "catalog.lakehouse", notices)
     workspace_id = _text(workspace.get("id")) or _text(document.get("workspace_id"))
     lakehouse_id = _text(lakehouse.get("id")) or _text(document.get("lakehouse_id"))
-    if not workspace_id or not lakehouse_id:
-        raise ConversionError("offline catalog is missing workspace_id or lakehouse_id")
+    workspace_id = workspace_id or ""
+    lakehouse_id = lakehouse_id or ""
     workspace_name = (
         _text(workspace.get("display_name")) or _text(document.get("workspace_name")) or workspace_id
     )

@@ -1,0 +1,19 @@
+col_name,data_type,comment
+order_id,bigint,Unique order identifier
+order_date,date,
+amount,"decimal(10,2)",
+updated_at,timestamp,
+noted_at,timestamp_ntz,
+note,string,null
+payload,struct<kind:string>,
+active,boolean,
+ratio,double,
+,,
+# Detailed Table Information,,
+Database,sales,
+Table,orders,
+Comment,One row per order,
+Provider,delta,
+# Partition Information,,
+# col_name,data_type,comment
+order_date,date,

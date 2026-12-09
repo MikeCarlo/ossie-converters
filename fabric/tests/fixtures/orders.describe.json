@@ -1,0 +1,4 @@
+[
+  {"col_name": "order_id", "data_type": "bigint", "comment": "Unique order identifier"},
+  {"col_name": "amount", "data_type": "decimal(10,2)", "comment": null}
+]

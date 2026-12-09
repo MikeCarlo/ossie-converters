@@ -173,10 +173,14 @@ No mode was signed in against a real Entra tenant or a real Fabric workspace. Th
 
 ## Connection file (contract extension)
 
-`-i` is a YAML or JSON **connection document**, not a vendor model file. ossie-cli
-still passes a single path. The document is offline when it contains `catalog`
-(no network and no credentials). Otherwise it is live and needs the ids or names
-below.
+`-i` is an optional YAML or JSON **connection document**, not a vendor model file.
+ossie-cli still passes a single path. The document is offline when it contains
+`catalog` (no network and no credentials). Otherwise it is live and needs the ids
+or names below.
+
+You can skip the file and pass the ids, or a portal URL, on the command line.
+`--auth` still applies. When `-i` and the flags both set an id, the values must
+match. Passing only one of `--workspace-id` and `--lakehouse-id` is an error.
 
 ```yaml
 api: fabric-lakehouse
@@ -202,9 +206,70 @@ uv run ossie-fabric import \
   -i tests/fixtures/sales.fabric.yaml \
   -o /tmp/sales.ossie.yaml
 
-# live lakehouse; auth mode defaults to auto (see Authentication)
+# live lakehouse from a connection file; auth mode defaults to auto
 uv run ossie-fabric import -i connection.yaml -o sales.ossie.yaml
+
+# same live import with ids and no connection file
+uv run ossie-fabric import \
+  --workspace-id ec6868c5-0254-486e-be08-f21f260b7d74 \
+  --lakehouse-id 30f6a568-d239-4461-a604-996f090f4b7d \
+  --auth user \
+  -o sales.ossie.yaml
+
+# ids parsed from a Power BI or Fabric portal URL (query string ignored)
+uv run ossie-fabric import \
+  --lakehouse-url 'https://app.powerbi.com/groups/ec6868c5-0254-486e-be08-f21f260b7d74/lakehouses/30f6a568-d239-4461-a604-996f090f4b7d?experience=power-bi' \
+  --auth user \
+  -o sales.ossie.yaml
 ```
+
+`--lakehouse-url` accepts `app.powerbi.com`, `app.fabric.microsoft.com`, and other
+`powerbi.com` / `fabric.microsoft.com` portal hosts. The path must contain
+`/groups/{workspace-id}/lakehouses/{lakehouse-id}`. A URL that does not match
+exits 2 with the reason on stderr.
+
+## DESCRIBE export (no sign-in)
+
+A saved `DESCRIBE` result is a file. Import does not call Fabric and does not
+use `--auth`.
+
+Spark SQL in a lakehouse notebook (`DESCRIBE TABLE` and `DESCRIBE TABLE EXTENDED`)
+returns `col_name`, `data_type`, and `comment`. Extended output adds a blank
+line, then `# Detailed Table Information` (`Table`, `Name`, `Comment`,
+`Location`, `Provider`) and optionally `# Partition Information`. Basic
+`DESCRIBE` does not include the table name, so pass `--table`.
+
+```python
+spark.sql("DESCRIBE TABLE EXTENDED orders").toPandas().to_csv("orders.describe.csv", index=False)
+```
+
+The SQL analytics endpoint speaks T-SQL and has no `DESCRIBE TABLE`. Export the
+column list instead, then download CSV (or JSON) from the query editor:
+
+```sql
+SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE, IS_NULLABLE,
+       NUMERIC_PRECISION, NUMERIC_SCALE
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_NAME = 'orders'
+ORDER BY ORDINAL_POSITION;
+```
+
+`sp_describe_first_result_set` CSV is also accepted when the headers are
+`name`, `system_type_name`, and `is_nullable`.
+
+Accepted files: `.csv`, `.tsv`, a `.json` array of row objects, and `.jsonl`.
+Spark types and comments map like a live Delta import. Spark `DESCRIBE` has no
+nullability. T-SQL `IS_NULLABLE` is kept. `decimal` plus precision and scale
+becomes `decimal(p,s)`.
+
+```bash
+uv run ossie-fabric import -i orders.describe.csv -o orders.ossie.yaml
+uv run ossie-fabric import -i orders.describe.json --table orders --schema dbo -o orders.ossie.yaml
+```
+
+`--table` must match the name in the file when the file has one. If the file
+lists several tables, `--table` chooses one. Ids or `--lakehouse-url` can be
+added and are stored on the model; they are not required and do not sign in.
 
 `--strict` exits 1 when any notice was produced, after the output file is written.
 `-q` / `--quiet` hides notices and does not change the exit code. Notices go to
