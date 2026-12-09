@@ -19,7 +19,8 @@
 
 Only ``https://api.fabric.microsoft.com`` and ``https://onelake.dfs.fabric.microsoft.com``
 are contacted. A table location on any other host is not fetched, so a catalog cannot
-redirect the OneLake bearer token.
+redirect the OneLake bearer token. Shortcut targets are read from the OneLake
+shortcuts API. A failed shortcuts call does not fail the import.
 """
 
 from __future__ import annotations
@@ -50,6 +51,7 @@ from ossie_fabric.delta import (
 from ossie_fabric.errors import ApiError, ConversionError
 from ossie_fabric.http import HttpResponse, Transport, UrllibTransport, api_error, decode_json, public_url
 from ossie_fabric.model import Catalog, Column, Table
+from ossie_fabric.shortcuts import match_shortcuts, target_item_from_payload
 
 FABRIC_API = "https://api.fabric.microsoft.com/v1"
 FABRIC_HOST = "api.fabric.microsoft.com"
@@ -61,7 +63,7 @@ _TABLE_FIELDS = {"name", "location", "format", "type"}
 
 
 class FabricClient:
-    """Lists workspaces, lakehouses, and tables, and reads Delta JSON commits."""
+    """Lists workspaces, lakehouses, tables, and shortcuts, and reads Delta JSON commits."""
 
     def __init__(self, transport: Transport, tokens: TokenProvider) -> None:
         self._transport = transport
@@ -100,7 +102,11 @@ class FabricClient:
         lakehouse_id: str | None,
         lakehouse_name: str | None,
     ) -> Catalog:
-        """Resolve ids, list every table, and attach columns read from ``_delta_log``."""
+        """Resolve ids, list every table, and attach columns read from ``_delta_log``.
+
+        Shortcut sources are attached when the shortcuts API succeeds. A failure
+        there becomes a catalog message and the tables are still returned.
+        """
         workspace_id, workspace_name = self._resolve_workspace(workspace_id, workspace_name)
         lakehouse_id, lakehouse_name = self._resolve_lakehouse(
             workspace_id, lakehouse_id, lakehouse_name
@@ -116,6 +122,21 @@ class FabricClient:
             tables.append(self._table_from_api(raw))
         if not tables:
             raise ConversionError("lakehouse has no tables")
+        messages: list[str] = []
+        try:
+            raw_shortcuts = self.list_shortcuts(workspace_id, lakehouse_id)
+        except ApiError as exc:
+            messages.append(
+                "OneLake shortcuts were not read "
+                f"({exc}); tables were imported without shortcut sources"
+            )
+        else:
+            tables, links = match_shortcuts(
+                tables,
+                raw_shortcuts,
+                known_item=_known_lakehouse_item(lakehouse, workspace_id, lakehouse_id, lakehouse_name),
+            )
+            messages.extend(self._apply_target_items(links))
         return Catalog(
             workspace_id=workspace_id,
             workspace_name=workspace_name or workspace_id,
@@ -124,6 +145,7 @@ class FabricClient:
             tables=tuple(tables),
             sql_endpoint=sql_endpoint,
             sql_endpoint_status=sql_status,
+            messages=tuple(messages),
         )
 
     def find_workspace(self, name: str) -> tuple[str, str]:
@@ -149,6 +171,53 @@ class FabricClient:
             f"/lakehouses/{_path_id(lakehouse_id)}/tables?maxResults=100"
         )
         return self._pages(url)
+
+    def list_shortcuts(self, workspace_id: str, item_id: str) -> list[dict[str, object]]:
+        """List shortcuts on a lakehouse item. The lakehouse id is the item id."""
+        url = (
+            f"{FABRIC_API}/workspaces/{_path_id(workspace_id)}"
+            f"/items/{_path_id(item_id)}/shortcuts"
+        )
+        return self._pages(url)
+
+    def _apply_target_items(self, links: list[tuple[dict[str, object], str, str]]) -> list[str]:
+        """Read each distinct OneLake target item once. Failures are notices, not import errors.
+
+        The shortcuts payload names ``workspaceId`` and ``itemId`` but not the item
+        type. ``GET .../items/{itemId}`` is the read that distinguishes a lakehouse
+        from a mirrored Azure Databricks catalog. The type-specific mirror API is
+        not called.
+        """
+        notes: list[str] = []
+        cache: dict[tuple[str, str], tuple[dict[str, object] | None, str | None]] = {}
+        for record, workspace_id, item_id in links:
+            key = (workspace_id.casefold(), item_id.casefold())
+            if key not in cache:
+                cache[key] = self._read_target_item(workspace_id, item_id)
+            info, err = cache[key]
+            if info is not None:
+                record["target_item"] = dict(info)
+            elif err and err not in notes:
+                notes.append(err)
+        return notes
+
+    def _read_target_item(
+        self,
+        workspace_id: str,
+        item_id: str,
+    ) -> tuple[dict[str, object] | None, str | None]:
+        where = f"shortcut target item {item_id} in workspace {workspace_id}"
+        try:
+            url = f"{FABRIC_API}/workspaces/{_path_id(workspace_id)}/items/{_path_id(item_id)}"
+            payload = self._get_json(url, FABRIC_SCOPE)
+        except (ApiError, ConversionError) as exc:
+            return None, f"{where} was not read ({exc}); shortcut sources omit its type"
+        if not isinstance(payload, dict):
+            return None, f"{where} response was not an object; shortcut sources omit its type"
+        info = target_item_from_payload(payload)
+        if info is None:
+            return None, f"{where} did not include a type; shortcut sources omit its type"
+        return info, None
 
     def _resolve_workspace(self, workspace_id: str | None, workspace_name: str | None) -> tuple[str, str]:
         if workspace_id:
@@ -388,6 +457,28 @@ def _match_name(items: list[dict[str, object]], name: str, label: str) -> tuple[
     display = matches[0].get("displayName")
     found = display.strip() if isinstance(display, str) and display.strip() else name
     return item_id, found
+
+
+def _known_lakehouse_item(
+    lakehouse: Mapping[str, object],
+    workspace_id: str,
+    lakehouse_id: str,
+    lakehouse_name: str | None,
+) -> dict[str, object]:
+    """Item identity for shortcuts that point back at the lakehouse being imported."""
+    raw_type = lakehouse.get("type")
+    item_type = raw_type.strip() if isinstance(raw_type, str) and raw_type.strip() else "Lakehouse"
+    known: dict[str, object] = {
+        "type": item_type,
+        "id": lakehouse_id,
+        "workspace_id": workspace_id,
+    }
+    display = lakehouse.get("displayName")
+    if isinstance(display, str) and display.strip():
+        known["display_name"] = display.strip()
+    elif lakehouse_name and lakehouse_name != lakehouse_id:
+        known["display_name"] = lakehouse_name
+    return known
 
 
 def _sql_endpoint(lakehouse: Mapping[str, object]) -> tuple[str | None, str | None]:

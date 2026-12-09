@@ -133,7 +133,7 @@ def catalog_to_ossie(
     """Build one Ossie document from a normalized catalog."""
     if not catalog.tables:
         raise ConversionError("lakehouse has no tables")
-    notices: list[Notice] = []
+    notices: list[Notice] = [notice("model", message) for message in catalog.messages]
     chosen_name = model_name or catalog.lakehouse_name or (catalog.tables[0].name if catalog.tables else "")
     if not chosen_name.strip():
         raise ConversionError("model name is empty")
@@ -222,6 +222,8 @@ def catalog_to_ossie(
             dataset_data["location"] = table.location
         if table.partition_columns:
             dataset_data["partition_columns"] = list(table.partition_columns)
+        if table.shortcut:
+            dataset_data["shortcut"] = table.shortcut
         dataset["nonportable_extensions"] = [{"vendor_name": VENDOR_NAME, "data": dataset_data}]
         _attach_preserved(dataset, preserved, ("datasets", dataset_name))
         datasets.append(dataset)

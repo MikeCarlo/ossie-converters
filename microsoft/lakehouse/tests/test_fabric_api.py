@@ -50,6 +50,8 @@ class Router:
         assert "evil.example" not in url
         path = urlsplit(url).path
         query = urlsplit(url).query
+        if path.endswith("/shortcuts"):
+            return _json({"value": []})
         if path.endswith("/tables"):
             page = 1 if "continuationToken=next-page" in query else 0
             return _json(_table_page(self.catalog["tables"], page))
@@ -80,6 +82,7 @@ def test_live_import_matches_the_offline_snapshot():
     assert live == offline
     assert [str(item) for item in live_notices] == [str(item) for item in offline_notices]
     assert any("/tables?" in url and "continuationToken=next-page" in url for url in router.calls)
+    assert any(urlsplit(url).path.endswith("/shortcuts") for url in router.calls)
     assert all(header not in url for url in router.calls for header in (TOKEN,))
 
 
@@ -91,6 +94,8 @@ def test_workspace_and_lakehouse_names_are_resolved():
         def request(self, method: str, url: str, headers: dict[str, str]) -> HttpResponse:
             self.calls.append(url)
             path = urlsplit(url).path
+            if path.endswith("/shortcuts"):
+                return _json({"value": []})
             if path.endswith("/workspaces") or path.endswith("/workspaces/"):
                 return _json(
                     {
@@ -161,6 +166,8 @@ def test_non_onelake_location_is_not_fetched():
 
         def request(self, method: str, url: str, headers: dict[str, str]) -> HttpResponse:
             self.calls.append(url)
+            if urlsplit(url).path.endswith("/shortcuts"):
+                return _json({"value": []})
             if urlsplit(url).path.endswith("/tables"):
                 return _json(
                     {

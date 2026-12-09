@@ -42,6 +42,7 @@ class Table:
     partition_columns: tuple[str, ...] = ()
     description: str | None = None
     messages: tuple[str, ...] = ()
+    shortcut: dict[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -53,3 +54,4 @@ class Catalog:
     tables: tuple[Table, ...]
     sql_endpoint: str | None = None
     sql_endpoint_status: str | None = None
+    messages: tuple[str, ...] = ()

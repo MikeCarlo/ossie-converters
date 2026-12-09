@@ -40,7 +40,8 @@ by hand. A run can connect live with workspace and lakehouse ids or a portal
 URL, or read a saved `DESCRIBE` or `INFORMATION_SCHEMA` export. The document
 is Ossie `0.3.0.dev0` and is validated with the pinned `ossie` submodule
 before it is written. The converter does not write back to Fabric. Export was
-left out on purpose.
+left out on purpose. A live import also records each shortcut table's source
+on the dataset `FABRIC` extension. It does not create shortcuts.
 
 ## Inputs and outputs
 
@@ -114,8 +115,8 @@ The document is written only to `-o`. Stdout is empty.
   empty unless the connection file supplies `passthrough`.
 - `nonportable_extensions` with `vendor_name: FABRIC` record the workspace,
   lakehouse, and SQL endpoint on the model; schema, table name, format,
-  location, and partitions on each dataset; and the Delta type and
-  nullability on each field.
+  location, partitions, and any shortcut source on each dataset; and the
+  Delta type and nullability on each field.
 - Notices go to stderr as `Conversion notices (N):` and `  [scope] message`.
   Errors go to stderr as well.
 - Before the write, the document is checked with the pinned Ossie validator
@@ -387,7 +388,9 @@ with notices), **2** usage error.
 
 `GET https://api.fabric.microsoft.com/v1/workspaces/{workspaceId}/lakehouses/{lakehouseId}/tables`
 lists tables (name, type, format, location) and is paginated. It does not return
-columns.
+columns. A shortcut-backed table is `External`. Its `location` is the path
+inside this lakehouse, not the place the data is copied from. That source is
+read separately; see [Shortcut sources](#shortcut-sources).
 
 Column names and types are read from the Delta log on OneLake:
 
@@ -422,6 +425,65 @@ Schema-enabled tables live at `Tables/{schema}/{table}`. The dataset `source`
 is `{lakehouse}.{schema}.{table}` with spaces in the lakehouse name replaced
 by `_`.
 
+## Shortcut sources
+
+A live import then calls
+
+`GET https://api.fabric.microsoft.com/v1/workspaces/{workspaceId}/items/{lakehouseId}/shortcuts`
+
+The lakehouse id is the item id. Pages use `continuationToken`. The call uses
+the same Fabric token as the table list. Shortcuts under `Files` are ignored.
+A table matches a shortcut when `path` and `name` join to its `Tables` location:
+
+- `Tables/{table}` matches path `Tables` and that table name.
+- `Tables/{schema}/{table}` matches path `Tables/{schema}` and that table name.
+- A schema shortcut at `Tables/{schema}` matches each `External` table nested
+  under it. The dataset keeps that shortcut and sets `relative_path` to the
+  remainder, so a later step can recreate one schema shortcut rather than one
+  shortcut per table. A `Managed` table in the same schema is left alone.
+
+The dataset `FABRIC` extension gains `shortcut` when a match is found:
+
+```yaml
+shortcut:
+  path: Tables/crm
+  name: events
+  target:
+    type: OneLake
+    oneLake:
+      workspaceId: 55555555-5555-5555-5555-555555555555
+      itemId: 66666666-6666-6666-6666-666666666666
+      path: Tables/finance/events
+      connectionId: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+  target_item:
+    type: MirroredAzureDatabricksCatalog
+    id: 66666666-6666-6666-6666-666666666666
+    workspace_id: 55555555-5555-5555-5555-555555555555
+    display_name: finance_catalog
+```
+
+`target` keeps the fields the shortcuts API returned: `type` and the
+type-specific object (`oneLake`, `adlsGen2`, and the other documented
+targets). Keys and values that look like secrets (passwords, account keys,
+SAS signatures) are dropped. `connectionId` is kept; it identifies a Fabric
+connection and is not a credential. `is_shortcut_transform` and `transform`
+are kept when the API sends them.
+
+`target_item` is not part of the shortcut payload. List Shortcuts does not say
+whether a OneLake target is a lakehouse or a mirrored Azure Databricks catalog.
+For each distinct OneLake target other than the lakehouse being imported, the
+import reads `GET /workspaces/{workspaceId}/items/{itemId}` and stores that
+item's `type`, `id`, `workspaceId`, and `displayName`. `display_name` is the
+Fabric item name. The API does not return a Databricks workspace name, and
+this converter does not invent one. The mirrored-catalog item API is not
+called. A target that is the lakehouse being imported is recorded from the
+lakehouse read already done, with type `Lakehouse` unless that read included
+a type. If the item read fails, the shortcut is still stored without
+`target_item`, and a notice says the type was omitted.
+
+If the shortcuts call fails or is not permitted, import continues, writes the
+tables, and emits a notice. Those datasets have no `shortcut` object.
+
 ## Mapping
 
 | Fabric | Ossie |
@@ -444,6 +506,7 @@ by `_`.
 | Delta field comment | field `description` |
 | Workspace, lakehouse, SQL endpoint | model `nonportable_extensions` (`vendor_name: FABRIC`) |
 | Format, location, table type, schema, partitions | dataset `FABRIC` extension |
+| Shortcut path, name, target, and OneLake item type | dataset `FABRIC` extension `shortcut` |
 | Original Delta type and nullability | field `FABRIC` extension |
 
 `timestamp` is mapped to `DateTimeTz` because Spark stores it as an instant.
@@ -459,7 +522,9 @@ Ossie document.
 
 ## Limitations
 
-- Import only. There is no `export` subcommand.
+- Import only. There is no `export` subcommand. Shortcut sources are recorded so a later step could recreate them. This converter does not create shortcuts.
+- A shortcuts listing that fails or is not permitted does not fail the import. Tables are still written, without `shortcut`, and a notice is emitted.
+- Shortcut credentials are not stored. A Databricks workspace name is not invented when the item read does not return one.
 - Parquet Delta checkpoints are not read.
 - At most 100 newest JSON commits are scanned for `schemaString`.
 - Non-Delta formats (CSV and others) become datasets without fields.
