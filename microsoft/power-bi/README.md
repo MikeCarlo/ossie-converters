@@ -54,7 +54,7 @@ when every table is malformed or excluded from the vendor-neutral model.
 ## Installation
 
 ```bash
-cd microsoft
+cd microsoft/power-bi
 uv sync
 ```
 
@@ -467,7 +467,7 @@ dialect before exporting.
 ## Losslessness
 
 Nothing is discarded silently. The converter follows the two rules in
-[the repository `README.md`](../README.md):
+[the repository `README.md`](../../README.md):
 
 1. **Preserve.** Every TMSL property the Apache Ossie mapping does not consume —
    annotations, partitions, hierarchies, roles, perspectives, cultures, query groups,
@@ -720,7 +720,7 @@ YEAR(MAX('Sales'[Date]))    ->  refused: a date that may be BLANK
 ## Testing
 
 ```bash
-cd microsoft
+cd microsoft/power-bi
 uv run ruff check .
 uv run pytest --cov
 ```

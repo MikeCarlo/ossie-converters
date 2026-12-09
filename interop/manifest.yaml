@@ -137,7 +137,7 @@ converters:
     cwd: linkml
     skip: Converts between LinkML schemas and Ossie ontology documents rather than the core semantic-model schema; requires a separate ontology matrix.
   microsoft:
-    cwd: microsoft
+    cwd: microsoft/power-bi
     toolchain: uv
     prepare: [uv, sync, --locked, --no-dev]
     import: [uv, run, --no-sync, ossie-microsoft, import, -i, '{input}', -o, '{output}']
@@ -145,7 +145,7 @@ converters:
     native_format: microsoft
     output: file
     fixtures:
-      sales: microsoft/tests/fixtures/sales_model.bim
+      sales: microsoft/power-bi/tests/fixtures/sales_model.bim
   nvidia:
     cwd: nvidia
     toolchain: uv
@@ -195,7 +195,7 @@ converters:
     cwd: shacl
     skip: Converts Ossie ontology documents into SHACL shapes rather than the core semantic-model schema; requires a separate ontology matrix.
   fabric:
-    cwd: fabric
+    cwd: microsoft/lakehouse
     skip: Reads a Microsoft Fabric lakehouse through the REST API. Offline connection snapshots are a CLI contract extension for tests; the file matrix does not call Fabric or grade that snapshot as a vendor semantic model.
   polaris:
     cwd: polaris

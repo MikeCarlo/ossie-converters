@@ -37,7 +37,8 @@ class CustomBuildHook(BuildHookInterface):
             "LICENSE",
             "NOTICE",
         ):
-            source = root.parent / "ossie" / relative
+            # The project is microsoft/lakehouse, so the ossie submodule is two levels up.
+            source = root.parent.parent / "ossie" / relative
             if not source.is_file():
                 raise RuntimeError("Initialize the ossie submodule before building")
             build_data["force_include"][str(source)] = str(destination / relative)

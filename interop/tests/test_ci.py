@@ -131,7 +131,7 @@ def test_ci_policy_retains_exit_codes_and_publishes_after_failure():
     assert "pull_request_target" not in workflow["on"]
     assert "workflow_dispatch" in workflow["on"]
     projects = {
-        converter.cwd.relative_to(ROOT).parts[0] + "/**"
+        converter.cwd.relative_to(ROOT).as_posix() + "/**"
         for converter in load_manifest(
             ROOT / "interop/manifest.yaml", ROOT
         ).converters.values()

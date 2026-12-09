@@ -23,13 +23,13 @@ on:
   push:
     branches: [ "main" ]
     paths:
-      - 'fabric/**'
+      - 'microsoft/lakehouse/**'
       - 'ossie'
       - '.github/workflows/converter-fabric-ci.yml'
   pull_request:
     branches: [ "main" ]
     paths:
-      - 'fabric/**'
+      - 'microsoft/lakehouse/**'
       - 'ossie'
       - '.github/workflows/converter-fabric-ci.yml'
 
@@ -61,11 +61,11 @@ jobs:
           version: "0.12.19"
 
       - name: Sync dependencies
-        working-directory: fabric
+        working-directory: microsoft/lakehouse
         run: |
           uv sync --locked
 
       - name: Unit Tests
-        working-directory: fabric
+        working-directory: microsoft/lakehouse
         run: |
           uv run pytest

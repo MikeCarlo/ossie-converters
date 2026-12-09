@@ -44,8 +44,9 @@ def _candidate_roots() -> list[Path]:
         roots.append(Path(override))
     roots.append(here.parent / "_vendor" / "ossie")
     parents = here.parents
-    if len(parents) > 3:
-        roots.append(parents[3] / "ossie")
+    # microsoft/lakehouse/src/ossie_fabric/_ossie.py -> repository root
+    if len(parents) > 4:
+        roots.append(parents[4] / "ossie")
     return roots
 
 

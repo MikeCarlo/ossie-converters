@@ -37,8 +37,8 @@
 # Microsoft BI fixture formats (TOM/BIM/TMDL treat leading lines as object descriptions)
 **/*.bim
 **/*.ipynb
-microsoft/tests/fixtures/sales_model.tmdl
-microsoft/tests/fixtures/mini-pbip/**
+microsoft/power-bi/tests/fixtures/sales_model.tmdl
+microsoft/power-bi/tests/fixtures/mini-pbip/**
 
 # Snapshot/fixture test files
 **/snapshots/**

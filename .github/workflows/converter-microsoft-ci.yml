@@ -23,13 +23,13 @@ on:
   push:
     branches: [ "main" ]
     paths:
-      - 'microsoft/**'
+      - 'microsoft/power-bi/**'
       - 'ossie'
       - '.github/workflows/converter-microsoft-ci.yml'
   pull_request:
     branches: [ "main" ]
     paths:
-      - 'microsoft/**'
+      - 'microsoft/power-bi/**'
       - 'ossie'
       - '.github/workflows/converter-microsoft-ci.yml'
 
@@ -69,32 +69,32 @@ jobs:
           version: "0.12.19"
 
       - name: Sync dependencies
-        working-directory: microsoft
+        working-directory: microsoft/power-bi
         run: |
           uv sync --locked
 
       - name: Lint
-        working-directory: microsoft
+        working-directory: microsoft/power-bi
         run: |
           uv run ruff check .
 
       - name: Unit Tests
-        working-directory: microsoft
+        working-directory: microsoft/power-bi
         run: |
-          cmp tests/fixtures/ossie-schema-0.3.0.dev0.json ../.ossie-microsoft-spec/core-spec/ossie-schema.json
+          cmp tests/fixtures/ossie-schema-0.3.0.dev0.json ../../.ossie-microsoft-spec/core-spec/ossie-schema.json
           uv run pytest --cov --cov-report=term-missing --cov-report=xml
 
       - name: Round trip through the installed CLI
-        working-directory: microsoft
+        working-directory: microsoft/power-bi
         run: |
           uv run ossie-microsoft import -q -i tests/fixtures/sales_model.bim -o rt.yaml
           uv run ossie-microsoft export -q -i rt.yaml -o rt.bim
           test -s rt.yaml && test -s rt.bim
 
       - name: Output validates against the core spec
-        working-directory: microsoft
+        working-directory: microsoft/power-bi
         run: |
-          uv run --script ../.ossie-microsoft-spec/validation/validate.py rt.yaml
+          uv run --script ../../.ossie-microsoft-spec/validation/validate.py rt.yaml
 
   tom-structural-validation:
     name: Optional TOM structural validation
@@ -122,12 +122,12 @@ jobs:
           version: "0.12.19"
 
       - name: Install optional TOM dependencies
-        working-directory: microsoft
+        working-directory: microsoft/power-bi
         run: |
           uv sync --locked --extra tom
           uv run python scripts/restore_tom.py
 
       - name: Run TOM structural validation tests
-        working-directory: microsoft
+        working-directory: microsoft/power-bi
         run: |
           uv run pytest tests/test_tom_integration.py -v

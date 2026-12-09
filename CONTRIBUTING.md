@@ -19,7 +19,8 @@
 
 # Contributing
 
-Each top-level directory is one converter with its own tests. The core spec,
+Each converter has its own directory and tests. Most are top-level. The Microsoft
+converters live in `microsoft/power-bi/` and `microsoft/lakehouse/`. The core spec,
 examples, validation script, and shared Python package come from
 [apache/ossie](https://github.com/apache/ossie), pinned as the `ossie` git
 submodule, so clone with `--recurse-submodules` (or run

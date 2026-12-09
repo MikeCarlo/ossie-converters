@@ -24,8 +24,12 @@ semantic models and other semantic formats.
 
 ## Repository layout
 
-Each converter lives in its own top-level directory (`dbt/`, `snowflake/`, `salesforce/`, ...)
-and is built and tested on its own; see the `README.md` in each directory.
+Each converter lives in its own directory and is built and tested on its own; see the
+`README.md` in each directory. Most are top-level (`dbt/`, `snowflake/`,
+`salesforce/`, ...). The Microsoft converters are
+[`microsoft/power-bi/`](microsoft/power-bi/README.md) (Power BI / Fabric semantic
+models) and [`microsoft/lakehouse/`](microsoft/lakehouse/README.md) (Fabric
+lakehouse tables).
 
 The Ossie specification, examples, validation script and shared Python package live in
 [apache/ossie](https://github.com/apache/ossie), which is pinned here as the `ossie` git
@@ -42,7 +46,7 @@ Repository-level cross-converter acceptance and pairwise checks live in
 with explicit capability skips, JSON/Markdown reports, and intermediate artifacts.
 
 The Microsoft converter also has an optional
-[vendor-specific live validation helper](microsoft/README.md#optional-live-engine-validation).
+[vendor-specific live validation helper](microsoft/power-bi/README.md#optional-live-engine-validation).
 `ossie_microsoft.engine` deploys exported Power BI models to Microsoft Fabric and asks
 Microsoft's engine to compile and evaluate their DAX against generated sample data.
 It does not implement Ossie's Layer 2/3 query semantics or establish cross-vendor
@@ -63,7 +67,7 @@ directories and OrionBelt's legacy CLI.
 Converters use the [flat core format](https://github.com/apache/ossie/tree/main/core-spec): one model per JSON/YAML document,
 with `name`, `datasets`, `relationships`, and `metrics` at the root alongside
 `version`. Migrate legacy `semantic_model` wrappers before conversion unless the
-target converter explicitly supports them. The [Microsoft converter](microsoft/README.md)
+target converter explicitly supports them. The [Microsoft converter](microsoft/power-bi/README.md)
 accepts the single-model `0.1.1` array returned by Snowflake Semantic Views. See the
 [migration guidance](https://github.com/apache/ossie/blob/main/core-spec/spec.md#migrating-earlier-document-shapes).
 For catalog exports, write separate documents rather than wrapping multiple
@@ -139,7 +143,7 @@ The Ossie specification currently defines extensions for the following vendors:
 | `ATACCAMA` | Ataccama ONE catalog metadata |
 | `SOLID` | Solid semantic model |
 
-The [`fabric`](fabric/README.md) converter imports Microsoft Fabric lakehouse tables.
+The [`fabric`](microsoft/lakehouse/README.md) converter imports Microsoft Fabric lakehouse tables.
 Its `FABRIC` extension token is not yet listed in the Ossie vendor registry.
 
 [`wisdom-semantic-view`](wisdom-semantic-view/README.md) is a separate, fixture-scoped spoke. It reads one Snowflake semantic view, writes one Ossie document, writes a Wisdom domain-export JSON (format `1.0`), and reverses that path. It keeps metric synonyms and `module_custom_instructions.sql_generation`. It does not call `snowflake` (Cortex Analyst export only) or `wisdom` (that spoke drops synonyms and field or metric `ai_context`).

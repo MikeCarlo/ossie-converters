@@ -26,7 +26,7 @@ from pathlib import Path
 from ossie_fabric import _ossie
 from ossie_fabric.cli import main
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 FABRIC = Path(__file__).resolve().parents[1]
 FIXTURE = Path(__file__).parent / "fixtures" / "sales.fabric.yaml"
 VALIDATE = ROOT / "ossie" / "validation" / "validate.py"

@@ -46,7 +46,7 @@ converter/dbt:
 
 converter/fabric:
   - changed-files:
-      - any-glob-to-any-file: 'fabric/**'
+      - any-glob-to-any-file: 'microsoft/lakehouse/**'
 
 converter/gooddata:
   - changed-files:
@@ -74,7 +74,7 @@ converter/linkml:
 
 converter/microsoft:
   - changed-files:
-      - any-glob-to-any-file: 'microsoft/**'
+      - any-glob-to-any-file: 'microsoft/power-bi/**'
 
 converter/nvidia:
   - changed-files:

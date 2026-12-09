@@ -29,7 +29,7 @@ from ossie_microsoft._common import OSSIE_VERSION
 
 FIXTURES = Path(__file__).parent / "fixtures"
 # The apache/ossie checkout (the `ossie` git submodule): core-spec/, examples/, ...
-REPO_ROOT = Path(__file__).resolve().parents[2] / "ossie"
+REPO_ROOT = Path(__file__).resolve().parents[3] / "ossie"
 
 
 @pytest.fixture(scope="module")
