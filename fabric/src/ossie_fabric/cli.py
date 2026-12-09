@@ -15,10 +15,9 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""ossie-fabric import|export -i INPUT -o OUTPUT
+"""ossie-fabric import -i INPUT -o OUTPUT
 
-``import`` reads a Fabric connection file and writes one Ossie YAML (or JSON) document.
-``export`` reads an Ossie document and writes a connection snapshot. It does not call Fabric.
+``import`` reads a Fabric connection file and writes one Ossie YAML or JSON document.
 """
 
 from __future__ import annotations
@@ -28,7 +27,7 @@ import sys
 from pathlib import Path
 
 from ossie_fabric.auth import AUTH_MODES
-from ossie_fabric.convert import export_model, import_connection
+from ossie_fabric.convert import import_connection
 from ossie_fabric.errors import ConversionError
 from ossie_fabric.http import redact
 from ossie_fabric.load import dump_document, parse_text
@@ -71,10 +70,7 @@ def _parser() -> argparse.ArgumentParser:
     _add_common_flags(common, suppress=True)
     parser = _Parser(
         prog="ossie-fabric",
-        description=(
-            "Convert a Microsoft Fabric lakehouse into an Apache Ossie semantic model, "
-            "or write an Ossie model back to a Fabric connection snapshot."
-        ),
+        description="Import a Microsoft Fabric lakehouse as an Apache Ossie semantic model.",
     )
     _add_common_flags(parser, suppress=False)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -94,13 +90,6 @@ def _parser() -> argparse.ArgumentParser:
             "sign-in only in an interactive terminal that is not CI"
         ),
     )
-    exporter = sub.add_parser(
-        "export",
-        parents=[common],
-        help="Apache Ossie document -> Fabric connection snapshot",
-    )
-    exporter.add_argument("-i", "--input", required=True, help="Ossie YAML or JSON")
-    exporter.add_argument("-o", "--output", required=True, help="Fabric connection YAML or JSON")
     return parser
 
 
@@ -145,12 +134,9 @@ def _run(args: argparse.Namespace) -> list[Notice]:
     except OSError as exc:
         raise ExitError(1, f"Cannot read input file '{source}': {exc.strerror or exc}") from exc
     document = parse_text(text, source)
-    if args.command == "import":
-        result, notices = import_connection(document, auth=getattr(args, "auth", None))
-    elif args.command == "export":
-        result, notices = export_model(document)
-    else:
+    if args.command != "import":
         raise ExitError(2, f"Unknown command '{args.command}'.")
+    result, notices = import_connection(document, auth=getattr(args, "auth", None))
     try:
         payload = dump_document(result, dest)
         dest.parent.mkdir(parents=True, exist_ok=True)

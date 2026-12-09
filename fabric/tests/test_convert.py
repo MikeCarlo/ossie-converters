@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from ossie_fabric.convert import export_model, import_connection
+from ossie_fabric.convert import import_connection
 from ossie_fabric.errors import ConversionError
 from ossie_fabric.load import parse_text
 
@@ -78,49 +78,6 @@ def test_duplicate_table_names_are_qualified_with_the_schema():
     assert any("renamed from 'orders'" in str(item) for item in notices)
 
 
-def test_round_trip_keeps_fabric_metadata_other_vendors_and_relationships():
-    document, _notices = import_connection(_load(FIXTURE))
-    document["relationships"] = [
-        {
-            "name": "orders_account",
-            "from": "orders",
-            "to": "accounts",
-            "from_columns": ["order_id"],
-            "to_columns": ["account_id"],
-        }
-    ]
-    document["nonportable_extensions"].append({"vendor_name": "OTHER", "data": {"keep": True}})
-    document["datasets"][0]["fields"][0]["nonportable_extensions"].append(
-        {"vendor_name": "OTHER", "data": {"grain": "order"}}
-    )
-    snapshot, notices = export_model(document)
-    assert snapshot["api"] == "fabric-lakehouse"
-    assert any("relationships" in str(item) for item in notices)
-    restored, _restored_notices = import_connection(snapshot)
-    assert restored["relationships"] == document["relationships"]
-    assert {"vendor_name": "OTHER", "data": {"keep": True}} in restored["nonportable_extensions"]
-    field_extensions = restored["datasets"][0]["fields"][0]["nonportable_extensions"]
-    assert {"vendor_name": "OTHER", "data": {"grain": "order"}} in field_extensions
-    assert restored["datasets"][0]["nonportable_extensions"][0]["data"]["location"].endswith("/Tables/orders")
-    assert restored["datasets"][0]["fields"][2]["nonportable_extensions"][0]["data"]["delta_type"] == "decimal(10,2)"
-
-
-def test_export_rejects_pre_0_3_shapes():
-    with pytest.raises(ConversionError, match="0.3.0.dev0"):
-        export_model({"version": "0.2.0.dev0", "name": "m", "datasets": [{"name": "t", "source": "s"}]})
-    with pytest.raises(ConversionError, match="semantic_model"):
-        export_model({"version": "0.3.0.dev0", "name": "m", "semantic_model": {}, "datasets": [{"name": "t", "source": "s"}]})
-    with pytest.raises(ConversionError, match="custom_extensions"):
-        export_model(
-            {
-                "version": "0.3.0.dev0",
-                "name": "m",
-                "datasets": [{"name": "t", "source": "s"}],
-                "custom_extensions": [],
-            }
-        )
-
-
 def test_import_rejects_an_ossie_document_and_an_empty_lakehouse():
     with pytest.raises(ConversionError, match="connection document"):
         import_connection({"version": "0.3.0.dev0", "name": "m", "datasets": [{"name": "t"}]})
@@ -136,23 +93,3 @@ def test_import_rejects_an_ossie_document_and_an_empty_lakehouse():
             }
         )
 
-
-def test_export_of_a_plain_model_reverse_maps_types_and_notices_the_loss():
-    document = {
-        "version": "0.3.0.dev0",
-        "name": "plain",
-        "datasets": [
-            {
-                "name": "orders",
-                "source": "sales.dbo.orders",
-                "fields": [
-                    {"name": "amount", "expression": {"sql": "amount"}, "datatype": "Decimal"},
-                ],
-            }
-        ],
-    }
-    snapshot, notices = export_model(document)
-    column = snapshot["catalog"]["tables"][0]["columns"][0]
-    assert column["type"] == "decimal(38,18)"
-    assert any("precision" in str(item) for item in notices)
-    assert snapshot["workspace_id"] == "unassigned"

@@ -60,15 +60,16 @@ def test_strict_exits_1_and_quiet_hides_notices_without_changing_success(capsys,
     assert capsys.readouterr().err == ""
 
 
-def test_usage_errors_exit_2_and_help_mentions_both_directions(capsys):
+def test_usage_errors_exit_2_and_help_lists_import_only(capsys):
     assert main(["import"]) == 2
     assert main(["frobnicate", "-i", "x", "-o", "y"]) == 2
+    assert main(["export", "-i", "x", "-o", "y"]) == 2
     assert main(["import", "--not-a-flag", "-i", "x", "-o", "y"]) == 2
     assert "usage" in capsys.readouterr().err.lower()
     assert main(["--help"]) == 0
     help_text = capsys.readouterr().out
     assert "import" in help_text
-    assert "export" in help_text
+    assert "export" not in help_text
 
 
 def test_missing_input_exits_1_and_writes_nothing(capsys, tmp_path: Path):
@@ -78,16 +79,14 @@ def test_missing_input_exits_1_and_writes_nothing(capsys, tmp_path: Path):
     assert "Cannot read input file" in capsys.readouterr().err
 
 
-def test_export_round_trip_and_bom(tmp_path: Path):
-    ossie = tmp_path / "model.ossie.yaml"
-    assert main(["import", "-i", str(FIXTURE), "-o", str(ossie)]) == 0
-    snapshot = tmp_path / "back.yaml"
-    assert main(["export", "-i", str(ossie), "-o", str(snapshot)]) == 0
+def test_import_accepts_a_utf8_bom(tmp_path: Path):
     bom = tmp_path / "bom.yaml"
-    bom.write_bytes(b"\xef\xbb\xbf" + snapshot.read_bytes())
-    again = tmp_path / "again.ossie.yaml"
-    assert main(["import", "-i", str(bom), "-o", str(again)]) == 0
-    assert yaml.safe_load(ossie.read_text(encoding="utf-8")) == yaml.safe_load(again.read_text(encoding="utf-8"))
+    bom.write_bytes(b"\xef\xbb\xbf" + FIXTURE.read_bytes())
+    dest = tmp_path / "out.ossie.yaml"
+    plain = tmp_path / "plain.ossie.yaml"
+    assert main(["import", "-i", str(bom), "-o", str(dest)]) == 0
+    assert main(["import", "-i", str(FIXTURE), "-o", str(plain)]) == 0
+    assert yaml.safe_load(dest.read_text(encoding="utf-8")) == yaml.safe_load(plain.read_text(encoding="utf-8"))
 
 
 def test_duplicate_key_is_rejected(tmp_path: Path):
@@ -108,4 +107,5 @@ def test_module_help():
         env=env,
     )
     assert result.returncode == 0
-    assert "import" in result.stdout and "export" in result.stdout
+    assert "import" in result.stdout
+    assert "export" not in result.stdout

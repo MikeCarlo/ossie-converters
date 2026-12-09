@@ -17,7 +17,7 @@
 
 """Import Microsoft Fabric lakehouse tables as Apache Ossie semantic models."""
 
-from ossie_fabric.convert import export_model, import_connection
+from ossie_fabric.convert import import_connection
 
 OSSIE_VERSION = "0.3.0.dev0"
 VENDOR_NAME = "FABRIC"
@@ -25,6 +25,5 @@ VENDOR_NAME = "FABRIC"
 __all__ = [
     "OSSIE_VERSION",
     "VENDOR_NAME",
-    "export_model",
     "import_connection",
 ]

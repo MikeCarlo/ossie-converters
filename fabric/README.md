@@ -20,14 +20,14 @@
 # Microsoft Fabric lakehouse converter
 
 `ossie-fabric` imports every table in a Microsoft Fabric lakehouse into one
-Apache Ossie semantic model (`version: 0.3.0.dev0`). Export writes that model
-back to a connection snapshot. It does not create or alter tables in Fabric.
+Apache Ossie semantic model (`version: 0.3.0.dev0`). It does not create or
+alter tables in Fabric. Export is not implemented.
 
 The vendor token is `FABRIC`. It is not yet listed in the Ossie
 `extensions/vendors.md` registry.
 
 This spoke follows the ossie-cli converter contract
-(`ossie-fabric import|export -i <input> -o <output>`, exit codes 0, 1, and 2).
+(`ossie-fabric import -i <input> -o <output>`, exit codes 0, 1, and 2).
 One contract rule is extended, because a lakehouse is an API rather than a file.
 See [Connection file](#connection-file-contract-extension).
 
@@ -192,7 +192,7 @@ an error. A UUID-shaped value belongs in `workspace_id` or `lakehouse_id`.
 
 An offline snapshot adds `catalog.workspace`, `catalog.lakehouse`, and
 `catalog.tables`. Each table may include `columns` (`name`, `type`, `nullable`,
-`description`). That is the form used by tests and by `export`. Column `type`
+`description`). That is the form used by tests. Column `type`
 is a Delta type string such as `long` or `decimal(10,2)`, or the nested JSON
 form Delta stores in `schemaString`.
 
@@ -204,9 +204,6 @@ uv run ossie-fabric import \
 
 # live lakehouse; auth mode defaults to auto (see Authentication)
 uv run ossie-fabric import -i connection.yaml -o sales.ossie.yaml
-
-# Ossie document -> connection snapshot (does not call Fabric)
-uv run ossie-fabric export -i sales.ossie.yaml -o connection.yaml
 ```
 
 `--strict` exits 1 when any notice was produced, after the output file is written.
@@ -284,16 +281,15 @@ by `_`.
 `expression.sql` only. The current spec renamed `expression.dialects` to
 `nonportable_dialects`; this converter does not emit dialect entries.
 
-Relationships and metrics are not inferred. On export they are copied onto the
-snapshot under `passthrough` and a notice says the lakehouse does not store them.
-Other vendors' `nonportable_extensions` are copied under `preserved_extensions`
-and restored on the next import.
+Relationships and metrics are not inferred. A connection file may still carry
+`passthrough` and `preserved_extensions` so those values are copied onto the
+Ossie document.
 
 `data` values are JSON objects. Dates, timestamps, and non-finite floats are rejected.
 
 ## Limitations
 
-- Export does not publish a lakehouse, create tables, or call Fabric.
+- Import only. There is no `export` subcommand.
 - Parquet Delta checkpoints are not read.
 - At most 100 newest JSON commits are scanned for `schemaString`.
 - Non-Delta formats (CSV and others) become datasets without fields.
@@ -321,7 +317,7 @@ the submodule (and `/tmp/apache-ossie` when that checkout is present).
 - Register `FABRIC` in `apache/ossie` `extensions/vendors.md`.
 - Read Parquet checkpoints, or fall back to the SQL analytics endpoint when the
   JSON log no longer contains `schemaString`.
-- Optionally publish an export that creates Delta tables instead of only a snapshot.
-- Add an ossie-cli adapter (`import` / `export` with `-i` and `-o`) until the
+- Add export when there is a Fabric write path worth supporting.
+- Add an ossie-cli adapter (`import` with `-i` and `-o`) until the
   generic adapter in the converter contract exists. `load --local` requires that
   adapter today.
