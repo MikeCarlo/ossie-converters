@@ -32,6 +32,92 @@ This spoke follows the ossie-cli converter contract
 One contract rule is extended, because a lakehouse is an API rather than a file.
 See [Connection file](#connection-file-contract-extension).
 
+## Inputs and outputs
+
+`import` reads one source and writes one Ossie document to `-o`. `-o` is
+required. A path ending in `.json` is JSON; any other path is YAML. Export is
+not implemented.
+
+`--auth` is `auto` (default), `service-principal`, `workload-identity`,
+`managed-identity`, `mi-federation`, or `user`. The flag overrides `auth:` in
+a connection file. `--strict` writes the file, then exits 1 if any notice was
+produced. `-q` hides notices and does not change that exit code.
+
+### Inputs
+
+**Connection file.** `-i` is YAML or JSON (`api: fabric-lakehouse`). A file
+that contains `catalog` is offline. Without `catalog`, the file is a live
+lakehouse and needs a workspace id or name and a lakehouse id or name.
+
+```bash
+uv run ossie-fabric import --auth service-principal --strict -i connection.yaml -o sales.ossie.yaml
+```
+
+**Workspace and lakehouse ids.** Pass both `--workspace-id` and
+`--lakehouse-id`. Passing only one is an error. `-i` is optional; when both
+the file and the flags set an id, the values must match.
+
+```bash
+uv run ossie-fabric import \
+  --workspace-id ec6868c5-0254-486e-be08-f21f260b7d74 \
+  --lakehouse-id 30f6a568-d239-4461-a604-996f090f4b7d \
+  --auth user \
+  -o sales.ossie.yaml
+```
+
+**Portal URL.** `--lakehouse-url` reads
+`/groups/{workspace-id}/lakehouses/{lakehouse-id}` from an `https` host under
+`powerbi.com`, `powerbi.cn`, `powerbigov.us`, `fabric.microsoft.com`, or
+`fabric.microsoft.us` (for example `app.powerbi.com`). The query string is
+ignored. A URL that does not match exits 2.
+
+```bash
+uv run ossie-fabric import \
+  --lakehouse-url 'https://app.powerbi.com/groups/ec6868c5-0254-486e-be08-f21f260b7d74/lakehouses/30f6a568-d239-4461-a604-996f090f4b7d' \
+  --auth user \
+  -o sales.ossie.yaml
+```
+
+**DESCRIBE or INFORMATION_SCHEMA export.** `-i` may be `.csv`, `.tsv`, a
+`.json` array of row objects, or `.jsonl` (one object per line). This path
+does not call Fabric and does not use `--auth`. `--table` is required when
+the file does not name the table, and it selects one table when the file
+lists several. `--schema` defaults to `dbo`, or to the schema already in the
+file. `--table` and `--schema` are rejected on a connection file.
+
+```bash
+uv run ossie-fabric import -i orders.describe.csv --table orders --schema dbo -o orders.ossie.yaml
+```
+
+Ids or `--lakehouse-url` may be combined with a connection file or a DESCRIBE
+file when the ids agree. They are stored on the model. A DESCRIBE file still
+does not sign in.
+
+### Outputs
+
+The document is written only to `-o`. Stdout is empty.
+
+- `version` is `0.3.0.dev0`. The model `name` is `model_name`, the lakehouse
+  display name, or, for a DESCRIBE file, the table name.
+- A live lakehouse produces one `datasets` entry per table. A DESCRIBE file
+  produces one dataset for that one table. Relationships and metrics are
+  empty unless the connection file supplies `passthrough`.
+- `nonportable_extensions` with `vendor_name: FABRIC` record the workspace,
+  lakehouse, and SQL endpoint on the model; schema, table name, format,
+  location, and partitions on each dataset; and the Delta type and
+  nullability on each field.
+- Notices go to stderr as `Conversion notices (N):` and `  [scope] message`.
+  Errors go to stderr as well.
+- Before the write, the document is checked with the pinned Ossie validator
+  (`ossie/validation/validate.py` and `ossie/core-spec/ossie-schema.json` from
+  the submodule, the installed wheel's bundled copy, or `$OSSIE_REPO`). A
+  validation failure exits 1 and does not write `-o`. An existing file is
+  left in place.
+
+Exit codes: **0** the file was written, **1** conversion, validation, or I/O
+failure, or `--strict` after notices (the file is already written), **2**
+usage error.
+
 ## Install
 
 Check out the repository's `ossie` submodule
