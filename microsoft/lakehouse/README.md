@@ -32,6 +32,16 @@ This spoke follows the ossie-cli converter contract
 One contract rule is extended, because a lakehouse is an API rather than a file.
 See [Connection file](#connection-file-contract-extension).
 
+## Goals
+
+Read Microsoft Fabric lakehouse tables and schemas and turn them into one
+Apache Ossie document, so a Fabric semantic view does not have to be written
+by hand. A run can connect live with workspace and lakehouse ids or a portal
+URL, or read a saved `DESCRIBE` or `INFORMATION_SCHEMA` export. The document
+is Ossie `0.3.0.dev0` and is validated with the pinned `ossie` submodule
+before it is written. The converter does not write back to Fabric. Export was
+left out on purpose.
+
 ## Inputs and outputs
 
 `import` reads one source and writes one Ossie document to `-o`. `-o` is
