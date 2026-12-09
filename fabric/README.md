@@ -44,30 +44,132 @@ The console script is `ossie-fabric`. `python -m ossie_fabric` runs the same CLI
 
 ## Authentication
 
-Live import uses `azure-identity`'s `DefaultAzureCredential` with interactive
-browser login disabled. The process never prints tokens, `Authorization`
-headers, or the text of identity exceptions (those messages can echo secrets).
-
-Service-principal variables, including certificate authentication:
-
-| Variable | Role |
-| --- | --- |
-| `AZURE_TENANT_ID` | Entra tenant |
-| `AZURE_CLIENT_ID` | Application (client) id |
-| `AZURE_CLIENT_SECRET` | Client secret. Omit when using a certificate |
-| `AZURE_CLIENT_CERTIFICATE_PATH` | PEM or PFX certificate file |
-| `AZURE_CLIENT_CERTIFICATE_PASSWORD` | Optional password for the certificate file |
-| `AZURE_CLIENT_SEND_CERTIFICATE_CHAIN` | Set to `true` when the tenant requires the chain |
-
-`DefaultAzureCredential` also accepts an existing Azure CLI session, a managed
-identity, and workload identity. It does not run `az login`. The Fabric app
-needs permission to read the workspace, and the OneLake call uses the storage
-scope `https://storage.azure.com/.default`.
-
-Two audiences are requested:
+Live import requests two audiences. Tokens and client secrets are never printed.
+Identity-library exception text is not printed either, because those messages
+can echo secrets.
 
 - Fabric REST: `https://api.fabric.microsoft.com/.default`
 - OneLake DFS: `https://storage.azure.com/.default`
+
+Choose the mode with `ossie-fabric import --auth <mode>` or with `auth:` in the
+connection file. The flag wins when both are set. The default is `auto`.
+
+| Mode | When to use it | What it does |
+| --- | --- | --- |
+| `auto` | Default | Uses the first non-interactive identity whose environment is set, in the order below. Signs a user in only in an interactive terminal that is not CI. Otherwise it fails. It does not probe the instance metadata service. |
+| `service-principal` | CI/CD with a secret or certificate | `EnvironmentCredential` only. Never prompts. |
+| `workload-identity` | CI/CD with OIDC, no secret | `WorkloadIdentityCredential` and `AZURE_FEDERATED_TOKEN_FILE`. Never prompts. |
+| `managed-identity` | Azure VM, App Service, Container Apps, AKS pod identity | `ManagedIdentityCredential`. Never prompts. |
+| `mi-federation` | App registration that trusts a user-assigned managed identity | Exchanges a managed-identity token for an app token. Never prompts. |
+| `user` | A person at a laptop | Existing `az login`, then device code. Refused when CI is detected. |
+
+`auto` checks, in order:
+
+1. Service principal: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, and `AZURE_CLIENT_SECRET` or `AZURE_CLIENT_CERTIFICATE_PATH`.
+2. Workload identity: the same tenant and client id, plus `AZURE_FEDERATED_TOKEN_FILE`.
+3. Managed-identity federation: the same tenant and client id, plus `OSSIE_FABRIC_MI_CLIENT_ID`.
+4. Hosted managed identity: `IDENTITY_ENDPOINT`, `MSI_ENDPOINT`, or `AZURE_POD_IDENTITY_AUTHORITY_HOST`.
+5. User sign-in, only when stdin is a TTY and no CI variable is set.
+
+A secret wins over a federated token file when both are set. `CI=false` (also `0`, `no`, `off`) is not treated as CI. `CI`, `GITHUB_ACTIONS`, `TF_BUILD`, `BUILD_BUILDID`, `GITLAB_CI`, and the other common runner variables are.
+
+This converter does not call `DefaultAzureCredential`. That chain can probe IMDS and can open a browser. Each mode constructs one credential type. `azure-identity` 1.27.1's `DefaultAzureCredential` does include `WorkloadIdentityCredential`, which reads `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, and `AZURE_FEDERATED_TOKEN_FILE`. That was read from the installed library, not from a live token exchange.
+
+### CI/CD service principal
+
+```bash
+export AZURE_TENANT_ID=...
+export AZURE_CLIENT_ID=...
+export AZURE_CLIENT_SECRET=...
+# certificate instead of a secret:
+# export AZURE_CLIENT_CERTIFICATE_PATH=/path/to/cert.pem
+# export AZURE_CLIENT_CERTIFICATE_PASSWORD=...
+# export AZURE_CLIENT_SEND_CERTIFICATE_CHAIN=true
+
+uv run ossie-fabric import --auth service-principal -i connection.yaml -o sales.ossie.yaml
+```
+
+`auto` selects this mode when those variables are set, including in CI, so an existing pipeline does not need the flag. The app's service principal must be a member of the Fabric workspace (Viewer is enough to read tables; that role was not confirmed with a live call).
+
+In the Fabric admin portal, **Service principals can call Fabric public APIs** controls whether service principals may call Fabric CRUD APIs. Microsoft Learn documents that name, that the setting is enabled by default for new customers, and that the service principal must be in the allowed security group when the setting is restricted. Managed identities and workload-identity apps are service principals in Entra, so they are expected to need the same setting. That expectation was not confirmed with a live Fabric call.
+
+### Local user sign-in
+
+```bash
+uv run ossie-fabric import --auth user -i connection.yaml -o sales.ossie.yaml
+```
+
+The converter first calls `AzureCliCredential` (`az login` already done; this process does not run `az login`). If that cannot return a token, it prints a device-code URL and code on stderr and waits. Device code works in a terminal on Windows, macOS, and Linux, including SSH, because it does not open a localhost browser. An encrypted MSAL cache named `ossie-fabric` is used when the identity library can open one, so a later run can skip the prompt. There is no unencrypted token file.
+
+`auto` does this only when no non-interactive identity is configured, stdin is a terminal, and the process is not in CI. `--auth user` is allowed without a TTY (the code is printed to stderr) and is refused when CI is detected, so a pipeline cannot wait on a person.
+
+Set a public client id with `auth_client_id` in the connection file or `OSSIE_FABRIC_CLIENT_ID`. If neither is set, device code uses the public client id built into `azure-identity` (the Azure CLI first-party app). Whether that app has the Fabric delegated permissions below was not verified. Use your own public client if consent fails.
+
+Microsoft's Fabric API quickstart registers a public client with redirect URI `http://localhost` and requests `https://api.fabric.microsoft.com/Workspace.ReadWrite.All` and `https://api.fabric.microsoft.com/Item.ReadWrite.All`. The list-tables REST page instead lists delegated scopes `Lakehouse.Read.All` or `Lakehouse.ReadWrite.All`. OneLake uses `https://storage.azure.com/.default` (delegated `user_impersonation` on Azure Storage). Which of those a tenant must consent for this converter was not verified with a live sign-in. The signed-in user needs access to the workspace.
+
+`auth_tenant_id`, or `AZURE_TENANT_ID` when that is set, is passed as the user tenant. It does not by itself select service-principal mode.
+
+### Workload identity federation (OIDC, no secret)
+
+```bash
+export AZURE_TENANT_ID=...
+export AZURE_CLIENT_ID=...          # app registration client id
+export AZURE_FEDERATED_TOKEN_FILE=...  # path to the OIDC token, not the token itself
+uv run ossie-fabric import --auth workload-identity -i connection.yaml -o sales.ossie.yaml
+```
+
+`WorkloadIdentityCredential` reads those three values. The file contents are never logged. Typical setup, not executed here:
+
+- GitHub Actions: federated credential on the app, issuer `https://token.actions.githubusercontent.com`, subject `repo:ORG/REPO:ref:refs/heads/BRANCH`, then `azure/login` with `client-id`, `tenant-id`, and `allow-no-subscriptions: true` (or the GitHub OIDC token written to `AZURE_FEDERATED_TOKEN_FILE` yourself).
+- Azure DevOps: a federated credential whose subject matches the service connection, and the pipeline sets the same three variables.
+
+`auto` selects this mode when the token file variable is set and no client secret or certificate is set.
+
+### Managed identity
+
+```bash
+# system-assigned on the VM, App Service, or pod running this process
+uv run ossie-fabric import --auth managed-identity -i connection.yaml -o sales.ossie.yaml
+
+# user-assigned: AZURE_CLIENT_ID is the managed identity's client id, not an app secret
+export AZURE_CLIENT_ID=...
+uv run ossie-fabric import --auth managed-identity -i connection.yaml -o sales.ossie.yaml
+```
+
+Add that identity to the Fabric workspace with read access. `auto` selects managed identity only when `IDENTITY_ENDPOINT`, `MSI_ENDPOINT`, or `AZURE_POD_IDENTITY_AUTHORITY_HOST` is set. It does not call the instance metadata service on its own, so a VM system-assigned identity needs the explicit flag. A leftover `AZURE_CLIENT_SECRET` is ignored in this mode. Not verified with a live metadata endpoint.
+
+### App registration that trusts a user-assigned managed identity
+
+This is not what `DefaultAzureCredential` or `WorkloadIdentityCredential` do. The converter implements it with `ManagedIdentityCredential` plus `ClientAssertionCredential`.
+
+On the app registration, add a federated identity credential (Microsoft Learn, "Configure an application to trust a managed identity"):
+
+| Field | Value |
+| --- | --- |
+| Issuer | `https://login.microsoftonline.com/{tenant-id}/v2.0` |
+| Subject | The managed identity's object (principal) id, not its client id |
+| Audience | `api://AzureADTokenExchange` |
+
+```bash
+export AZURE_TENANT_ID=...
+export AZURE_CLIENT_ID=...                 # app registration client id
+export OSSIE_FABRIC_MI_CLIENT_ID=...       # user-assigned managed identity client id
+uv run ossie-fabric import --auth mi-federation -i connection.yaml -o sales.ossie.yaml
+```
+
+The converter asks the managed identity for `api://AzureADTokenExchange/.default` and exchanges that assertion for a Fabric token for `AZURE_CLIENT_ID`. The assertion is not logged. `auto` selects this mode when `OSSIE_FABRIC_MI_CLIENT_ID` is set and no secret, certificate, or federated token file is set. The exchange was checked against the Microsoft sample and `azure-identity`'s constructors, not against a live tenant.
+
+`auth_mi_client_id` in the connection file overrides `OSSIE_FABRIC_MI_CLIENT_ID`.
+
+### Fabric workspace identity
+
+Do not set `auth: workspace-identity`. The converter rejects it.
+
+A Fabric workspace identity is a service principal that Fabric creates and manages for a workspace. Microsoft Learn describes it as an authentication method for Fabric items in that workspace (OneLake shortcuts, pipelines, semantic models, and Dataflows). The authenticate-with-workspace-identity article says Fabric issues a workspace identity token at run time to an identity that has an admin, member, or contributor role on the workspace. There is no client secret for an outside process to present, and this converter has no Fabric-item runtime in which to ask for that token. That limit was read from those docs, not from a failed live call.
+
+### What was not verified against a tenant
+
+No mode was signed in against a real Entra tenant or a real Fabric workspace. The checks are constructor and mode-selection tests with the identity classes replaced. In particular, these are unverified live: device code against Fabric, the Azure CLI public client id's Fabric consent, the minimum delegated scope set, the workspace role required to list tables, IMDS and App Service managed identity, a GitHub or Azure DevOps OIDC exchange, and the managed-identity federated exchange.
 
 ## Connection file (contract extension)
 
@@ -100,7 +202,7 @@ uv run ossie-fabric import \
   -i tests/fixtures/sales.fabric.yaml \
   -o /tmp/sales.ossie.yaml
 
-# live lakehouse
+# live lakehouse; auth mode defaults to auto (see Authentication)
 uv run ossie-fabric import -i connection.yaml -o sales.ossie.yaml
 
 # Ossie document -> connection snapshot (does not call Fabric)
@@ -197,8 +299,10 @@ and restored on the next import.
 - Non-Delta formats (CSV and others) become datasets without fields.
 - No primary keys, relationships, or metrics are inferred from column names.
 - The `FABRIC` token is not in the upstream vendor registry yet.
-- A connection file without `catalog` needs network access and Entra credentials.
-  File-only use, including CI, stays on the embedded catalog.
+- A connection file without `catalog` needs network access and one of the Entra modes above.
+  File-only use, including CI of this converter, stays on the embedded catalog.
+- `auto` does not probe the instance metadata service. A VM system-assigned identity needs `--auth managed-identity`.
+- Fabric workspace identity is rejected. Fabric does not give this process a way to mint that token.
 
 ## Development
 

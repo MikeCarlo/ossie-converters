@@ -20,7 +20,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from ossie_fabric.convert import import_connection
-from ossie_fabric.errors import ApiError, AuthError, ConversionError
+from ossie_fabric.errors import ApiError, ConversionError
 from ossie_fabric.fabric_api import FabricClient
 from ossie_fabric.http import HttpResponse
 from ossie_fabric.load import parse_text
@@ -202,34 +202,6 @@ def test_duplicate_display_names_are_rejected():
         assert "2 workspaces" in str(exc)
     else:
         raise AssertionError("expected duplicate workspace names to fail")
-
-
-def test_default_credential_disables_browser_login_and_hides_exception_text(monkeypatch):
-    captured: dict[str, object] = {}
-
-    class FakeCredential:
-        def __init__(self, **kwargs: object) -> None:
-            captured.update(kwargs)
-
-        def get_token(self, scope: str) -> str:
-            raise RuntimeError(TOKEN)
-
-    import azure.identity
-
-    monkeypatch.setattr(azure.identity, "DefaultAzureCredential", FakeCredential)
-    from ossie_fabric.auth import AzureTokenProvider, default_credential
-
-    provider = AzureTokenProvider(default_credential())
-    try:
-        provider.token("https://api.fabric.microsoft.com/.default")
-    except AuthError as exc:
-        text = str(exc)
-    else:
-        raise AssertionError("expected authentication to fail")
-    assert captured["exclude_interactive_browser_credential"] is True
-    assert TOKEN not in text
-    assert "AZURE_CLIENT_CERTIFICATE_PATH" in text
-    assert "Interactive browser login is disabled" in text
 
 
 class pytest_raises_no_token:

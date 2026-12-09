@@ -24,10 +24,19 @@ redirect the OneLake bearer token.
 
 from __future__ import annotations
 
+import os
+import sys
 import urllib.parse
-from typing import Mapping
+from collections.abc import Mapping
 
-from ossie_fabric.auth import FABRIC_SCOPE, ONELAKE_SCOPE, AzureTokenProvider, TokenProvider, default_credential
+from ossie_fabric.auth import (
+    FABRIC_SCOPE,
+    ONELAKE_SCOPE,
+    AzureTokenProvider,
+    TokenProvider,
+    build_credential,
+    resolve_auth,
+)
 from ossie_fabric.delta import (
     MAX_SCHEMA_COMMITS,
     columns_from_metadata,
@@ -59,9 +68,29 @@ class FabricClient:
         self._tokens = tokens
 
     @classmethod
-    def from_environment(cls) -> FabricClient:
-        """Credential chain for a live import. Does not open a browser."""
-        return cls(UrllibTransport(), AzureTokenProvider(default_credential()))
+    def from_environment(
+        cls,
+        *,
+        auth: str | None = None,
+        interactive: bool | None = None,
+        environ: Mapping[str, str] | None = None,
+        client_id: str | None = None,
+        tenant_id: str | None = None,
+        mi_client_id: str | None = None,
+    ) -> FabricClient:
+        """Build a client for the selected Entra auth mode. Does not log tokens."""
+        env = os.environ if environ is None else environ
+        if interactive is None:
+            interactive = sys.stdin.isatty()
+        kind = resolve_auth(auth, env, interactive=interactive)
+        credential = build_credential(
+            kind,
+            env,
+            client_id=client_id,
+            tenant_id=tenant_id,
+            mi_client_id=mi_client_id,
+        )
+        return cls(UrllibTransport(), AzureTokenProvider(credential))
 
     def load_catalog(
         self,

@@ -27,6 +27,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from ossie_fabric.auth import AUTH_MODES
 from ossie_fabric.convert import export_model, import_connection
 from ossie_fabric.errors import ConversionError
 from ossie_fabric.http import redact
@@ -84,6 +85,15 @@ def _parser() -> argparse.ArgumentParser:
     )
     importer.add_argument("-i", "--input", required=True, help="Fabric connection YAML or JSON")
     importer.add_argument("-o", "--output", required=True, help="Ossie YAML or JSON output file")
+    importer.add_argument(
+        "--auth",
+        choices=AUTH_MODES,
+        help=(
+            "Entra auth mode (default: auto, or the connection file's auth field). "
+            "auto uses a non-interactive identity when its environment is set, and a user "
+            "sign-in only in an interactive terminal that is not CI"
+        ),
+    )
     exporter = sub.add_parser(
         "export",
         parents=[common],
@@ -136,7 +146,7 @@ def _run(args: argparse.Namespace) -> list[Notice]:
         raise ExitError(1, f"Cannot read input file '{source}': {exc.strerror or exc}") from exc
     document = parse_text(text, source)
     if args.command == "import":
-        result, notices = import_connection(document)
+        result, notices = import_connection(document, auth=getattr(args, "auth", None))
     elif args.command == "export":
         result, notices = export_model(document)
     else:

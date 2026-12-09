@@ -46,6 +46,10 @@ _CONNECTION_KEYS = {
     "workspace_name",
     "lakehouse_id",
     "lakehouse_name",
+    "auth",
+    "auth_client_id",
+    "auth_tenant_id",
+    "auth_mi_client_id",
     "catalog",
     "preserved_extensions",
     "passthrough",
@@ -89,7 +93,14 @@ _REVERSE = {
 }
 
 
-def import_connection(document: object, *, client: FabricClient | None = None) -> tuple[dict[str, object], list[Notice]]:
+def import_connection(
+    document: object,
+    *,
+    client: FabricClient | None = None,
+    auth: str | None = None,
+    interactive: bool | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> tuple[dict[str, object], list[Notice]]:
     """Import a connection document. A ``catalog`` key is offline; otherwise ``client`` calls Fabric."""
     if not isinstance(document, dict):
         raise ConversionError("Fabric connection document must be a mapping")
@@ -109,7 +120,14 @@ def import_connection(document: object, *, client: FabricClient | None = None) -
         catalog = _catalog_from_document(document, notices)
     else:
         if client is None:
-            client = FabricClient.from_environment()
+            client = FabricClient.from_environment(
+                auth=auth or _optional_str(document.get("auth")),
+                interactive=interactive,
+                environ=environ,
+                client_id=_optional_str(document.get("auth_client_id")),
+                tenant_id=_optional_str(document.get("auth_tenant_id")),
+                mi_client_id=_optional_str(document.get("auth_mi_client_id")),
+            )
         catalog = client.load_catalog(
             workspace_id=_optional_str(document.get("workspace_id")),
             workspace_name=_optional_str(document.get("workspace_name")),
