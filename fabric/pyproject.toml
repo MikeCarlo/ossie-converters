@@ -42,14 +42,14 @@ dependencies = [
     # DefaultAzureCredential, including service-principal certificate auth.
     # 1.16.1 fixed GHSA-m5vv-6r4h-3vj9; stay on a current release.
     "azure-identity>=1.25.1",
+    # The same ranges as ossie/validation/validate.py, which the package loads at run time.
+    "jsonschema>=4.26.0",
+    "sqlglot>=30.29.0",
 ]
 
 [dependency-groups]
 dev = [
     "pytest>=8.0",
-    # Used to run apache/ossie validation/validate.py against emitted documents.
-    "jsonschema>=4.26.0",
-    "sqlglot>=30.29.0",
 ]
 
 [project.scripts]
@@ -61,6 +61,8 @@ repository = "https://github.com/apache/ossie-converters/"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ossie_fabric"]
+
+[tool.hatch.build.hooks.custom]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

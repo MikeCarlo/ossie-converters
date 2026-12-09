@@ -20,8 +20,9 @@
 # Microsoft Fabric lakehouse converter
 
 `ossie-fabric` imports every table in a Microsoft Fabric lakehouse into one
-Apache Ossie semantic model (`version: 0.3.0.dev0`). It does not create or
-alter tables in Fabric. Export is not implemented.
+Apache Ossie semantic model (`version: 0.3.0.dev0`). It validates that
+document with the pinned Ossie validator before writing it. It does not create
+or alter tables in Fabric. Export is not implemented.
 
 The vendor token is `FABRIC`. It is not yet listed in the Ossie
 `extensions/vendors.md` registry.
@@ -33,12 +34,20 @@ See [Connection file](#connection-file-contract-extension).
 
 ## Install
 
-From this directory, with the repository's `ossie` submodule checked out if you
-want to run the official validator locally:
+Check out the repository's `ossie` submodule
+(`git submodule update --init ossie`), then install from this directory.
+A run from this checkout loads that submodule's validator.
 
 ```bash
 uv sync
 ```
+
+`import` validates the Ossie document with `ossie/validation/validate.py` and
+`ossie/core-spec/ossie-schema.json` before it writes `-o`. When validation
+fails, the command prints the errors and exits 1 without writing the output
+file. Wheels bundle the pinned validator, so an installed package validates
+outside this checkout. Set `OSSIE_REPO` to the root of another apache/ossie
+checkout to validate with that tree.
 
 The console script is `ossie-fabric`. `python -m ossie_fabric` runs the same CLI.
 
@@ -374,8 +383,11 @@ uv run pytest
 
 The sales fixture is `tests/fixtures/sales.fabric.yaml`. Its expected Ossie
 document is `tests/fixtures/sales.ossie.yaml`. Tests mock HTTP; they do not
-call Fabric. `tests/test_validate.py` runs `ossie/validation/validate.py` from
-the submodule (and `/tmp/apache-ossie` when that checkout is present).
+call Fabric. `tests/test_validate.py` checks that import runs the submodule
+validator before writing, rejects an invalid document, and that an installed
+wheel still validates outside the checkout. It also runs
+`ossie/validation/validate.py` on the written sales document (and
+`/tmp/apache-ossie` when that checkout is present).
 
 ## Next steps
 

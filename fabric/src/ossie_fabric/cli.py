@@ -18,6 +18,7 @@
 """ossie-fabric import -o OUTPUT [-i FILE | --workspace-id ID --lakehouse-id ID | --lakehouse-url URL]
 
 ``import`` writes one Ossie YAML or JSON document from a connection file, ids, or a portal URL.
+The document is checked with the pinned Ossie validator before that file is written.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from ossie_fabric._ossie import check
 from ossie_fabric.auth import AUTH_MODES
 from ossie_fabric.convert import import_connection
 from ossie_fabric.describe import describe_file_to_document, is_describe_file
@@ -151,6 +153,7 @@ def _run(args: argparse.Namespace) -> list[Notice]:
     dest = Path(args.output)
     document = _connection_document(args)
     result, notices = import_connection(document, auth=getattr(args, "auth", None))
+    check(result, "the imported model")
     try:
         payload = dump_document(result, dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
