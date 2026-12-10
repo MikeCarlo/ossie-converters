@@ -22,10 +22,13 @@ import json
 import subprocess
 from pathlib import Path
 
+# Microsoft.AnalysisServices publishes net8.0 assets and no net10.0 target
+# (true of 19.114.8 and of 19.120.1). This net10.0 project loads those assets
+# on the .NET 10 runtime.
 AMO_VERSION = "19.114.8"
 PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
@@ -35,8 +38,8 @@ PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
 """
 RUNTIME_CONFIG = {
     "runtimeOptions": {
-        "tfm": "net8.0",
-        "framework": {"name": "Microsoft.NETCore.App", "version": "8.0.0"},
+        "tfm": "net10.0",
+        "framework": {"name": "Microsoft.NETCore.App", "version": "10.0.0"},
         "rollForward": "Major",
     }
 }
