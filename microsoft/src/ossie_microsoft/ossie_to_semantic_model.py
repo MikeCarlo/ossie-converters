@@ -60,6 +60,7 @@ from ._common import (
     TMSL_TO_OSSIE_DATATYPE,
     VENDOR,
     ConversionError,
+    apply_extended_metadata,
     dialect_expressions,
     foreign_vendor_extensions,
     prune,
@@ -791,6 +792,7 @@ def _convert_field(field, dataset_scope, resolve_column, source_path, dataset_na
     for key, value in stash.items():
         if key not in _COLUMN_CONTROL_KEYS:
             column.setdefault(key, value)
+    apply_extended_metadata(column, field, include_aggregation=True, scope=scope)
     _apply_ai_context(column, field.get("ai_context"))
     record(
         "field", source_path, field, "placeholder" if placeholder else "translated",
@@ -1079,6 +1081,9 @@ def _apply_measures(
         for key, value in stash.items():
             if key not in _MEASURE_CONTROL_KEYS:
                 measure.setdefault(key, value)
+        apply_extended_metadata(
+            measure, metric, include_aggregation=False, scope=scope
+        )
         metadata_properties = None
         if dialect != DIALECT_DAX:
             _apply_expression_annotations(measure, dialect, expression)
