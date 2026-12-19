@@ -66,11 +66,17 @@ MODEL = {
 def test_committed_manifest_registers_all_converter_projects():
     manifest = load_manifest(ROOT / "interop/manifest.yaml", ROOT)
     # polaris and salesforce are Maven projects with no pyproject.toml.
-    assert set(manifest.converters) == {
+    # unity-catalog keeps its Python package in a language subfolder.
+    project_dirs = {
         p.parent.name
         for p in ROOT.glob("*/pyproject.toml")
         if p.parent.name != "interop"
-    } | {"polaris", "salesforce"}
+    } | {
+        p.parent.parent.name
+            for p in ROOT.glob("*/python/pyproject.toml")
+            if p.parent.parent.name != "ossie"
+        }
+    assert set(manifest.converters) == project_dirs | {"polaris", "salesforce"}
     assert sum(a != b for a in manifest.converters for b in manifest.converters) == len(
         manifest.converters
     ) * (len(manifest.converters) - 1)
@@ -643,6 +649,37 @@ def test_pair_compares_effective_relationship_cardinality(matrix, initial, retur
     join = ["relationship", "orders", "customer", "order_id=customer_id"]
     assert changes["removed"] == ([join + [initial]] if grade == "LOSSY" else [])
     assert changes["added"] == ([join + [returned or "ManyToOne"]] if grade == "LOSSY" else [])
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "new_left", "new_right", "removed", "added"),
+    [
+        ("a=b", "c", "a", "b=c", r"a\=b=c", r"a=b\=c"),
+        ("a\\", "b=c", "a=b\\", "c", r"a\\=b\=c", r"a\=b\\=c"),
+    ],
+)
+def test_pair_distinguishes_literal_join_separators(
+    matrix, left, right, new_left, new_right, removed, added
+):
+    before = yaml.safe_load(
+        (ROOT / "interop/fixtures/contracts/keys-joined/input.yaml").read_text()
+    )
+    orders, customer = before["datasets"]
+    for dataset, names in [(orders, (left, new_left)), (customer, (right, new_right))]:
+        for index, name in enumerate(names):
+            dataset["fields"].append({"name": name, "expression": {"sql": f"key_{index}"}})
+    customer["unique_keys"].extend([[right], [new_right]])
+    before["relationships"][0].update(from_columns=[left], to_columns=[right])
+    after = deepcopy(before)
+    after["relationships"][0].update(from_columns=[new_left], to_columns=[new_right])
+
+    case = _pair_with_returned_model(matrix, before, after)
+    assert case["grade"] == "LOSSY"
+    assert not case["diagnostics"]
+    changes = case["inventory_changes"]
+    join = ["relationship", "orders", "customer"]
+    assert changes["removed"] == [join + [removed, "ManyToOne"]]
+    assert changes["added"] == [join + [added, "ManyToOne"]]
 
 
 def test_relationship_comparison_preserves_composite_column_pairs():
