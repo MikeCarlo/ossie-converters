@@ -24,6 +24,22 @@ semantic model. Power BI output is available as a TMSL `model.bim` mapping, a TM
 document, or the split TMDL semantic model folder of a Power BI project (PBIP). The
 conversion is offline and requires no Power BI or Fabric connection.
 
+## Layout
+
+This converter ships as sibling language ports that share one fixture suite:
+
+```
+microsoft/
+  README.md
+  fixtures/     shared inputs and CLI cases for Python and Rust
+  python/       reference Python package (`ossie-microsoft`)
+  rust/         Rust port (`ossie-microsoft-rs`)
+```
+
+Python remains the reference implementation. The Rust CLI accepts the same
+`import` and `export` commands and is checked against Python on every shared
+fixture case.
+
 The converter targets Ossie `0.3.0.dev0`. Vendor-specific state is stored in
 `nonportable_extensions` entries whose `data` values are structured objects, not
 JSON-encoded strings. To migrate an older document, update `version`, rename
@@ -32,7 +48,7 @@ JSON-encoded strings. To migrate an older document, update `version`, rename
 into an object. Flat inputs with legacy `custom_extensions` or string-valued Power BI
 extension data are rejected on export.
 
-Microsoft tests use a [snapshot of the 0.3 schema](tests/fixtures/ossie-schema-0.3.0.dev0.json)
+Microsoft tests use a [snapshot of the 0.3 schema](fixtures/ossie-schema-0.3.0.dev0.json)
 from [apache/ossie at `0d83b6d`](https://github.com/apache/ossie/blob/0d83b6dcdb5e958756524e91cdc99176821d365f/core-spec/ossie-schema.json),
 the same revision as the Ossie submodule. That schema defines `extended_metadata`.
 Microsoft CI checks the snapshot and validates output with that revision's validator.
@@ -53,7 +69,7 @@ when every table is malformed or excluded from the vendor-neutral model.
 ## Installation
 
 ```bash
-cd microsoft
+cd microsoft/python
 uv sync
 ```
 
@@ -913,9 +929,19 @@ YEAR(MAX('Sales'[Date]))    ->  refused: a date that may be BLANK
 ## Testing
 
 ```bash
-cd microsoft
+cd microsoft/python
 uv run ruff check .
+uv run ruff format --check .
 uv run pytest --cov
+```
+
+Rust checks run from `microsoft/rust`:
+
+```bash
+cd microsoft/rust
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
 
 Coverage is enforced at 95%. The converter's contract is that every lossy branch reports
