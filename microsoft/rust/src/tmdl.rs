@@ -52,7 +52,123 @@ pub fn deserialize_tmdl_documents(documents: &[(String, String)]) -> Result<Valu
         database.insert("name".into(), json!("semantic_model"));
     }
     database.insert("model".into(), Value::Object(model));
-    Ok(Value::Object(database))
+    let mut document = Value::Object(database);
+    reorder_tom(&mut document, "database");
+    Ok(document)
+}
+
+/// TOM serializes TMSL properties in a fixed order. The converter copies those
+/// properties into the Power BI stash in that order, so the Rust reader emits
+/// the same order and the YAML stays byte-identical to the Python converter.
+fn reorder_tom(value: &mut Value, kind: &str) {
+    match value {
+        Value::Array(items) => {
+            for item in items {
+                reorder_tom(item, kind);
+            }
+        }
+        Value::Object(object) => {
+            let order: &[&str] = match kind {
+                "database" => &["name", "compatibilityLevel", "model"],
+                "model" => &[
+                    "description",
+                    "culture",
+                    "dataAccessOptions",
+                    "defaultPowerBIDataSourceVersion",
+                    "sourceQueryCulture",
+                    "tables",
+                    "relationships",
+                    "cultures",
+                    "perspectives",
+                    "roles",
+                    "expressions",
+                    "queryGroups",
+                    "annotations",
+                ],
+                "table" => &[
+                    "name",
+                    "isHidden",
+                    "isPrivate",
+                    "showAsVariationsOnly",
+                    "lineageTag",
+                    "description",
+                    "dataCategory",
+                    "calculationGroup",
+                    "columns",
+                    "partitions",
+                    "measures",
+                    "hierarchies",
+                    "annotations",
+                ],
+                "column" => &[
+                    "type",
+                    "name",
+                    "dataType",
+                    "isNameInferred",
+                    "isHidden",
+                    "description",
+                    "isKey",
+                    "isUnique",
+                    "sourceColumn",
+                    "expression",
+                    "formatString",
+                    "displayFolder",
+                    "sortByColumn",
+                    "lineageTag",
+                    "dataCategory",
+                    "summarizeBy",
+                    "variations",
+                    "changedProperties",
+                    "annotations",
+                ],
+                "partition" => &["name", "mode", "source"],
+                "variation" => &["name", "relationship", "defaultHierarchy", "isDefault"],
+                "level" => &["name", "ordinal", "column"],
+                "relationship" => &[
+                    "name",
+                    "toCardinality",
+                    "fromTable",
+                    "fromColumn",
+                    "toTable",
+                    "toColumn",
+                    "isActive",
+                ],
+                "hierarchy" => &["name", "lineageTag", "levels", "annotations"],
+                _ => &[],
+            };
+            let child_kind = |key: &str| match (kind, key) {
+                ("database", "model") => "model",
+                ("model", "tables") => "table",
+                ("model", "relationships") => "relationship",
+                ("table", "columns") => "column",
+                ("table", "partitions") => "partition",
+                ("table", "hierarchies") => "hierarchy",
+                ("column", "variations") => "variation",
+                ("hierarchy", "levels") => "level",
+                _ => "",
+            };
+            for (key, child) in object.iter_mut() {
+                let next = child_kind(key);
+                if !next.is_empty() {
+                    reorder_tom(child, next);
+                }
+            }
+            if order.is_empty() {
+                return;
+            }
+            let mut reordered = Map::new();
+            for key in order {
+                if let Some(child) = object.remove(*key) {
+                    reordered.insert((*key).to_string(), child);
+                }
+            }
+            for (key, child) in object.iter() {
+                reordered.insert(key.clone(), child.clone());
+            }
+            *object = reordered;
+        }
+        _ => {}
+    }
 }
 
 fn parse_document(
@@ -1027,9 +1143,16 @@ pub fn serialize_tmdl_folder(bim: &Value, definition: &std::path::Path) -> Resul
         .get("compatibilityLevel")
         .map(display_value)
         .unwrap_or_else(|| "1550".into());
+    let database_name = bim
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("semantic_model");
     std::fs::write(
         definition.join("database.tmdl"),
-        format!("database\n\tcompatibilityLevel: {level}\n"),
+        format!(
+            "database {}\n\tcompatibilityLevel: {level}\n\n",
+            quote_name(database_name)
+        ),
     )?;
     let model = bim.get("model").cloned().unwrap_or(json!({}));
     let mut model_text = String::from("model Model\n");
@@ -1069,6 +1192,7 @@ pub fn serialize_tmdl_folder(bim: &Value, definition: &std::path::Path) -> Resul
                 )?;
             }
         }
+        model_text.push('\n');
     }
     std::fs::write(definition.join("model.tmdl"), model_text)?;
     let mut relationships = String::new();
@@ -1084,10 +1208,18 @@ pub fn serialize_tmdl_folder(bim: &Value, definition: &std::path::Path) -> Resul
 fn serialize_table(table: &Value) -> String {
     let name = table.get("name").and_then(Value::as_str).unwrap_or("table");
     let mut out = format!("table {}\n", quote_name(name));
-    write_object_body(
+    write_ordered_body(
         &mut out,
         table.as_object().unwrap(),
         1,
+        &[
+            "isHidden",
+            "isPrivate",
+            "showAsVariationsOnly",
+            "lineageTag",
+            "description",
+            "dataCategory",
+        ],
         &[
             "name",
             "columns",
@@ -1095,6 +1227,7 @@ fn serialize_table(table: &Value) -> String {
             "partitions",
             "hierarchies",
             "calculationGroup",
+            "annotations",
         ],
     );
     if let Some(measures) = table.get("measures").and_then(Value::as_array) {
@@ -1109,18 +1242,25 @@ fn serialize_table(table: &Value) -> String {
             out.push_str(&serialize_column(column));
         }
     }
-    if let Some(partitions) = table.get("partitions").and_then(Value::as_array) {
-        for partition in partitions {
-            out.push('\n');
-            out.push_str(&serialize_partition(partition));
-        }
-    }
     if let Some(hierarchies) = table.get("hierarchies").and_then(Value::as_array) {
         for hierarchy in hierarchies {
             out.push('\n');
             out.push_str(&serialize_hierarchy(hierarchy));
         }
     }
+    if let Some(partitions) = table.get("partitions").and_then(Value::as_array) {
+        for partition in partitions {
+            out.push('\n');
+            out.push_str(&serialize_partition(partition));
+        }
+    }
+    if let Some(annotations) = table.get("annotations") {
+        write_property(&mut out, 1, "annotations", annotations);
+    }
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push('\n');
     out
 }
 
@@ -1138,12 +1278,32 @@ fn serialize_column(column: &Value) -> String {
     } else {
         format!("\tcolumn {}\n", quote_name(name))
     };
-    write_object_body(
+    write_ordered_body(
         &mut out,
         column.as_object().unwrap(),
         2,
-        &["name", "expression", "variations", "type"],
+        &[
+            "dataType",
+            "isHidden",
+            "formatString",
+            "displayFolder",
+            "lineageTag",
+            "dataCategory",
+            "summarizeBy",
+            "isNameInferred",
+            "sortByColumn",
+            "sourceColumn",
+        ],
+        &[
+            "name",
+            "expression",
+            "variations",
+            "type",
+            "annotations",
+            "changedProperties",
+        ],
     );
+    // changedProperties are written after variations, matching TOM.
     if let Some(variations) = column.get("variations").and_then(Value::as_array) {
         for variation in variations {
             let variation_name = variation
@@ -1171,6 +1331,12 @@ fn serialize_column(column: &Value) -> String {
             }
         }
     }
+    if let Some(value) = column.get("changedProperties") {
+        write_property(&mut out, 2, "changedProperties", value);
+    }
+    if let Some(value) = column.get("annotations") {
+        write_property(&mut out, 2, "annotations", value);
+    }
     out
 }
 
@@ -1184,10 +1350,11 @@ fn serialize_measure(measure: &Value) -> String {
         .map(crate::common::text)
         .unwrap_or_default();
     let mut out = format!("\tmeasure {} = {expression}\n", quote_name(name));
-    write_object_body(
+    write_ordered_body(
         &mut out,
         measure.as_object().unwrap(),
         2,
+        &["formatString", "isHidden", "displayFolder", "lineageTag"],
         &["name", "expression"],
     );
     out
@@ -1244,23 +1411,28 @@ fn serialize_hierarchy(hierarchy: &Value) -> String {
         .and_then(Value::as_str)
         .unwrap_or("Hierarchy");
     let mut out = format!("\thierarchy {}\n", quote_name(name));
-    write_object_body(
+    write_ordered_body(
         &mut out,
         hierarchy.as_object().unwrap(),
         2,
-        &["name", "levels"],
+        &["lineageTag"],
+        &["name", "levels", "annotations"],
     );
     if let Some(levels) = hierarchy.get("levels").and_then(Value::as_array) {
         for level in levels {
             let level_name = level.get("name").and_then(Value::as_str).unwrap_or("level");
             out.push_str(&format!("\n\t\tlevel {}\n", quote_name(level_name)));
-            write_object_body(
+            write_ordered_body(
                 &mut out,
                 level.as_object().unwrap(),
                 3,
+                &["lineageTag", "column"],
                 &["name", "ordinal"],
             );
         }
+    }
+    if let Some(annotations) = hierarchy.get("annotations") {
+        write_property(&mut out, 2, "annotations", annotations);
     }
     out
 }
@@ -1304,23 +1476,6 @@ fn serialize_relationship(relationship: &Value) -> String {
     out
 }
 
-fn write_object_body(out: &mut String, object: &Map<String, Value>, indent: usize, skip: &[&str]) {
-    let mut deferred = Vec::new();
-    for (key, value) in object {
-        if skip.contains(&key.as_str()) {
-            continue;
-        }
-        if matches!(key.as_str(), "annotations" | "changedProperties") {
-            deferred.push((key, value));
-            continue;
-        }
-        write_property(out, indent, key, value);
-    }
-    for (key, value) in deferred {
-        write_property(out, indent, key, value);
-    }
-}
-
 fn write_property(out: &mut String, indent: usize, key: &str, value: &Value) {
     let pad = "\t".repeat(indent);
     match value {
@@ -1353,10 +1508,43 @@ fn write_property(out: &mut String, indent: usize, key: &str, value: &Value) {
     }
 }
 
+fn write_ordered_body(
+    out: &mut String,
+    object: &Map<String, Value>,
+    indent: usize,
+    order: &[&str],
+    skip: &[&str],
+) {
+    for key in order {
+        if let Some(value) = object.get(*key) {
+            write_property(out, indent, key, value);
+        }
+    }
+    for (key, value) in object {
+        if skip.contains(&key.as_str()) || order.contains(&key.as_str()) {
+            continue;
+        }
+        if matches!(key.as_str(), "annotations" | "changedProperties") {
+            continue;
+        }
+        write_property(out, indent, key, value);
+    }
+    if !skip.contains(&"changedProperties") {
+        if let Some(value) = object.get("changedProperties") {
+            write_property(out, indent, "changedProperties", value);
+        }
+    }
+    if let Some(value) = object.get("annotations") {
+        if !skip.contains(&"annotations") {
+            write_property(out, indent, "annotations", value);
+        }
+    }
+}
+
 fn quote_name(name: &str) -> String {
     if name
         .chars()
-        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
     {
         name.to_string()
     } else {

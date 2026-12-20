@@ -19,9 +19,11 @@
 
 # Shared Microsoft converter fixtures
 
-`sales_model.bim`, `sales_model.tmdl`, `mini-pbip/`, and
-`snowflake_semantic_view_0_1_1.yaml` are the Power BI and Ossie inputs both
-language ports convert. `ossie-schema-0.3.0.dev0.json` is the Ossie 0.3 schema
+`sales_model.bim`, `sales_model.tmdl`, `mini-pbip/`,
+`snowflake_semantic_view_0_1_1.yaml`, and `dax_features.bim` are the Power BI
+and Ossie inputs both language ports convert. `dax_features.bim` covers
+dataset-scoped measures, `ROUNDUP`, `AVERAGEA`, `MINA`, `MAXA`, boolean
+comparisons and conditions, and `EVEN` over `BLANK`. `ossie-schema-0.3.0.dev0.json` is the Ossie 0.3 schema
 snapshot used by the Microsoft tests. `cases.yaml` lists the CLI commands the
 parity suites run. Paths in that file are relative to this fixtures directory.
 `input_from` names an earlier case whose output is the input of this case.

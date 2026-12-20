@@ -66,6 +66,7 @@ from ._common import (
     dialect_expressions,
     foreign_vendor_extensions,
     is_date_only_format,
+    opaque_expression,
     prune,
     read_stash,
     set_annotation,
@@ -93,7 +94,7 @@ _STASH_CONTROL_KEYS = frozenset(
 )
 _TABLE_CONTROL_KEYS = frozenset({"excludedColumns"})
 _RELATIONSHIP_CONTROL_KEYS = frozenset({"flipped", "name", "normalizedEndpoints"})
-_MEASURE_CONTROL_KEYS = frozenset({"table", "name"})
+_MEASURE_CONTROL_KEYS = frozenset({"table", "name", "tableIndex"})
 _COLUMN_CONTROL_KEYS = frozenset({"dataType", "sourceColumn"})
 
 # Portable Ossie cardinality → TMSL (fromCardinality, toCardinality) relative to
@@ -121,6 +122,12 @@ def _untranslatable(scope, kind, dialect, reason=None):
         f"Supply a '{DIALECT_DAX}' expression to convert it.",
     )
 
+
+# Why an OSSIE_SQL_2026 entry is not translated: it is opaque, so the converter keeps its
+# text as metadata instead of reading it (apache/ossie#868, apache/ossie#872).
+OPAQUE_REASON = (
+    "an OSSIE_SQL_2026 entry in nonportable_dialects is opaque; only the top-level sql is read"
+)
 
 # Apache Ossie types that Power BI cannot represent faithfully. Power BI stores every
 # temporal value as `dateTime`, so a time-of-day type gains a date part and a
@@ -305,8 +312,15 @@ def convert_ossie_to_semantic_model(
     # calculated table retains its original table placement.
     tables.extend(stash.get("excludedTables") or [])
     seen_measures = {}
-    _apply_dataset_metrics(tables, datasets, seen_measures)
-    _apply_measures(tables, semantic_model.get("metrics") or [], seen_measures=seen_measures)
+    positions = {}
+    _apply_dataset_metrics(tables, datasets, seen_measures, positions)
+    _apply_measures(
+        tables,
+        semantic_model.get("metrics") or [],
+        seen_measures=seen_measures,
+        positions=positions,
+    )
+    _restore_measure_order(tables, positions)
     _restore_excluded_measures(tables, stash.get("excludedMeasures") or [])
 
     relationships = _convert_relationships(semantic_model.get("relationships") or [], table_columns)
@@ -776,12 +790,22 @@ def _convert_field(field, dataset_scope, resolve_column, source_path, dataset_na
 
     column = {"name": name}
     expressions = dialect_expressions(field.get("expression"))
+    # Only an opaque OSSIE_SQL_2026 entry: it has no readable form, so it must not fall
+    # through to a plain column named after the field.
+    opaque = None if expressions else opaque_expression(field.get("expression"))
     placeholder = False
     metadata_properties = None
 
-    source_column = _source_column(expressions, name, stash)
+    source_column = None if opaque is not None else _source_column(expressions, name, stash)
     if source_column is not None:
         column["sourceColumn"] = source_column
+    elif opaque is not None:
+        column["type"] = "calculated"
+        column["expression"] = "BLANK()"
+        placeholder = True
+        _untranslatable(scope, "calculated column", DIALECT_OSSIE_SQL, OPAQUE_REASON)
+        _apply_expression_annotations(column, DIALECT_OSSIE_SQL, opaque)
+        metadata_properties = [EXPRESSION_DIALECT_ANNOTATION, EXPRESSION_ANNOTATION]
     else:
         dialect, expression = _preferred_expression(expressions)
         if dialect != DIALECT_DAX:
@@ -912,16 +936,17 @@ def _source_column(expressions, name, stash):
 
 
 def _preferred_expression(expressions):
-    # DAX is native. The portable `sql` form is the spec's primary form, so it comes
+    # DAX is native, so a DAX entry is the one form Power BI evaluates without
+    # translation. The portable top-level `sql` is the spec's primary form, so it comes
     # next, ahead of an ANSI_SQL entry that may be a stale copy; it reads as
-    # OSSIE_SQL_2026.
+    # OSSIE_SQL_2026. An OSSIE_SQL_2026 entry is opaque (apache/ossie#868) and is not in
+    # `expressions` at all (see dialect_expressions).
     if DIALECT_DAX in expressions:
         return DIALECT_DAX, expressions[DIALECT_DAX]
     if PORTABLE_SQL in expressions:
         return DIALECT_OSSIE_SQL, expressions[PORTABLE_SQL]
-    for dialect in (DIALECT_ANSI, DIALECT_OSSIE_SQL):
-        if dialect in expressions:
-            return dialect, expressions[dialect]
+    if DIALECT_ANSI in expressions:
+        return DIALECT_ANSI, expressions[DIALECT_ANSI]
     dialect = next(
         (name for name in sorted(expressions) if name in sql_to_dax.READABLE_DIALECTS),
         None,
@@ -1003,7 +1028,7 @@ def _translate_metric_expression(expression, dialect, tables, scope, home_table=
     return dax
 
 
-def _apply_dataset_metrics(tables, datasets, seen_measures):
+def _apply_dataset_metrics(tables, datasets, seen_measures, positions):
     """Export ``datasets[].metrics`` as measures on each declaring dataset's table."""
     for index, dataset in enumerate(datasets):
         if not isinstance(dataset, dict) or not dataset.get("name"):
@@ -1017,7 +1042,25 @@ def _apply_dataset_metrics(tables, datasets, seen_measures):
             seen_measures=seen_measures,
             home_table=dataset["name"],
             source_path_prefix=f"/datasets/{index}/metrics",
+            positions=positions,
         )
+
+
+def _restore_measure_order(tables, positions):
+    """Put each table's measures back in the order they had in Power BI.
+
+    Dataset-scoped metrics are attached before model-level ones, so a table's measures
+    come out grouped by that pass. ``positions`` maps each exported measure to its index
+    in the source table. Measures with a position take the slots they already occupy, in
+    source order; the others (verbatim measures of excluded tables, restored later) keep
+    theirs.
+    """
+    for table in tables:
+        measures = table.get("measures") or []
+        slots = [slot for slot, measure in enumerate(measures) if id(measure) in positions]
+        ordered = sorted((measures[slot] for slot in slots), key=lambda m: positions[id(m)])
+        for slot, measure in zip(slots, ordered, strict=True):
+            measures[slot] = measure
 
 
 def _unique_measure_name(base, seen_measures):
@@ -1031,13 +1074,20 @@ def _unique_measure_name(base, seen_measures):
 
 
 def _apply_measures(
-    tables, metrics, *, seen_measures=None, home_table=None, source_path_prefix="/metrics"
+    tables,
+    metrics,
+    *,
+    positions,
+    seen_measures=None,
+    home_table=None,
+    source_path_prefix="/metrics",
 ):
     """Attach Apache Ossie metrics to their home Power BI table as measures.
 
     ``home_table`` places dataset-scoped metrics on that table and scopes SQL names
     to it. ``seen_measures`` tracks measure names already emitted model-wide; collisions
-    are renamed ``_2``, ``_3``, ...
+    are renamed ``_2``, ``_3``, ... ``positions`` records the source index of each
+    measure that has one (see ``_restore_measure_order``).
     """
     if seen_measures is None:
         seen_measures = {}
@@ -1057,7 +1107,8 @@ def _apply_measures(
         )
 
         expressions = dialect_expressions(metric.get("expression"))
-        if not expressions:
+        opaque = None if expressions else opaque_expression(metric.get("expression"))
+        if not expressions and opaque is None:
             warn(scope, "metric has no expression; skipped")
             record("metric", source_path, metric, "dropped", reason="missing_expression")
             continue
@@ -1095,17 +1146,22 @@ def _apply_measures(
                 f"{seen_measures[measure_name.casefold()]}; renamed to '{exported_name}'",
             )
 
-        dialect, expression = _preferred_expression(expressions)
         placeholder = False
-        if dialect == DIALECT_DAX:
-            dax = _tmsl_text(expression)
+        if opaque is not None:
+            dialect, expression = DIALECT_OSSIE_SQL, opaque
+            _untranslatable(scope, "measure", dialect, OPAQUE_REASON)
+            dax, placeholder = "BLANK()", True
         else:
-            dax = _translate_metric_expression(
-                expression, dialect, tables, scope, home_table=home_table
-            )
-            if dax is None:
-                dax = "BLANK()"
-                placeholder = True
+            dialect, expression = _preferred_expression(expressions)
+            if dialect == DIALECT_DAX:
+                dax = _tmsl_text(expression)
+            else:
+                dax = _translate_metric_expression(
+                    expression, dialect, tables, scope, home_table=home_table
+                )
+                if dax is None:
+                    dax = "BLANK()"
+                    placeholder = True
 
         measure = {
             "name": exported_name,
@@ -1132,6 +1188,9 @@ def _apply_measures(
             metadata_properties = [EXPRESSION_DIALECT_ANNOTATION, EXPRESSION_ANNOTATION]
         _apply_ai_context(measure, metric.get("ai_context"))
         table.setdefault("measures", []).append(measure)
+        table_index = stash.get("tableIndex")
+        if isinstance(table_index, int) and table_index >= 0:
+            positions[id(measure)] = table_index
         if home_table is not None:
             origin = f"dataset-scoped metric '{home_table}.{measure_name}'"
         else:

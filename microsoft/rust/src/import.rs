@@ -169,6 +169,19 @@ pub fn build_ossie_document(bim_file: &Value, translate_dax: bool) -> Result<Val
     let (metrics, excluded_measures) =
         convert_metrics(&metric_tables, translate_dax, resolve.as_ref())?;
     excluded_tables = strip_converted_measures(excluded_tables, &metrics)?;
+    let metrics = if translate_dax {
+        scope_metrics_to_their_table(
+            metrics,
+            semantic_model
+                .get_mut("datasets")
+                .and_then(Value::as_array_mut)
+                .ok_or_else(|| ConversionError("datasets are missing".into()))?,
+            resolve.as_ref(),
+            &measure_bodies(&metric_tables),
+        )?
+    } else {
+        metrics
+    };
     if !metrics.is_empty() {
         semantic_model.insert("metrics".into(), Value::Array(metrics.clone()));
     }
@@ -562,7 +575,7 @@ fn convert_column(
         field.insert("dimension".into(), json!({"is_time": true}));
     }
     if column.get("type").and_then(Value::as_str) == Some("calculated") {
-        stash.remove("type");
+        crate::common::shift_remove(&mut stash, "type");
     }
     if !is_reversible_datatype(tmsl_type, datatype.as_deref()) {
         if let Some(tmsl_type) = tmsl_type {
@@ -779,11 +792,12 @@ fn convert_metrics(
     };
     for (_, table) in tables {
         let table_name = table.get("name").and_then(Value::as_str).unwrap();
-        for measure in table
+        for (index, measure) in table
             .get("measures")
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
+            .enumerate()
         {
             if measure.get("name").and_then(Value::as_str).is_none() {
                 continue;
@@ -819,7 +833,7 @@ fn convert_metrics(
                 make_expression(&expression, DIALECT_DAX)
             } else if let Some(resolve) = resolve {
                 let (sql, reason) =
-                    translate_measure(&expression, resolve.as_ref(), measures.as_ref());
+                    translate_measure(&expression, resolve.as_ref(), measures.as_ref(), None);
                 if let Some(sql) = sql {
                     make_translated_expression(&sql, &expression)
                 } else {
@@ -858,6 +872,9 @@ fn convert_metrics(
                 metric.insert("extended_metadata".into(), extended);
             }
             stash.insert("table".into(), json!(table_name));
+            if translate_dax {
+                stash.insert("tableIndex".into(), json!(index));
+            }
             if name != measure_name {
                 stash.insert("name".into(), json!(measure_name));
             }
@@ -867,6 +884,97 @@ fn convert_metrics(
         }
     }
     Ok((metrics, excluded))
+}
+
+fn scope_metrics_to_their_table(
+    metrics: Vec<Value>,
+    datasets: &mut [Value],
+    resolve: Option<&Resolver>,
+    measures: &HashMap<String, String>,
+) -> Result<Vec<Value>> {
+    let Some(resolve) = resolve else {
+        return Ok(metrics);
+    };
+    let mut remaining = Vec::new();
+    for metric in metrics {
+        let stash = read_stash(&metric)?;
+        let table_name = stash.get("table").and_then(Value::as_str).unwrap_or("");
+        let Some(dataset_index) = datasets
+            .iter()
+            .position(|dataset| dataset.get("name").and_then(Value::as_str) == Some(table_name))
+        else {
+            remaining.push(metric);
+            continue;
+        };
+        let Some(scoped) =
+            dataset_scoped_expression(&metric, &datasets[dataset_index], resolve, measures)?
+        else {
+            remaining.push(metric);
+            continue;
+        };
+        let mut moved = metric;
+        if let Some(object) = moved.as_object_mut() {
+            object.insert("expression".into(), scoped);
+        }
+        let dataset = datasets[dataset_index]
+            .as_object_mut()
+            .ok_or_else(|| ConversionError("dataset is not an object".into()))?;
+        dataset
+            .entry("metrics")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or_else(|| ConversionError("dataset metrics are not a list".into()))?
+            .push(moved);
+    }
+    Ok(remaining)
+}
+
+fn dataset_scoped_expression(
+    metric: &Value,
+    dataset: &Value,
+    resolve: &Resolver,
+    measures: &HashMap<String, String>,
+) -> Result<Option<Value>> {
+    let fields: HashSet<String> = dataset
+        .get("fields")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|field| {
+            field
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .collect();
+    let metric_name = metric.get("name").and_then(Value::as_str).unwrap_or("");
+    if fields.contains(metric_name) {
+        return Ok(None);
+    }
+    let expression = metric.get("expression").cloned().unwrap_or(Value::Null);
+    let portable = expression.get("sql").and_then(Value::as_str);
+    let dax = expression
+        .get("nonportable_dialects")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|entry| entry.get("dialect").and_then(Value::as_str) == Some(DIALECT_DAX))
+        .and_then(|entry| entry.get("expression").and_then(Value::as_str));
+    let (Some(_), Some(dax)) = (portable, dax) else {
+        return Ok(None);
+    };
+    let dataset_name = dataset.get("name").and_then(Value::as_str).unwrap_or("");
+    let (sql, _) = translate_measure(dax, resolve.as_ref(), Some(measures), Some(dataset_name));
+    let Some(sql) = sql else {
+        return Ok(None);
+    };
+    let mut scoped = expression;
+    if let Some(object) = scoped.as_object_mut() {
+        if object.contains_key("sql") {
+            object.insert("sql".into(), json!(sql));
+        }
+    }
+    Ok(Some(scoped))
 }
 
 fn measure_bodies(tables: &[(usize, Value)]) -> HashMap<String, String> {
@@ -1083,7 +1191,7 @@ fn split_ai_context(obj: &Value, consumed: &[&str]) -> (Option<Value>, Map<Strin
         }
     }
     if remaining.is_empty() {
-        stash.remove("annotations");
+        crate::common::shift_remove(&mut stash, "annotations");
     } else {
         stash.insert("annotations".into(), Value::Array(remaining));
     }

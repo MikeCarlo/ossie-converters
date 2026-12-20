@@ -34,7 +34,7 @@ const STASH_CONTROL_KEYS: &[&str] = &[
 ];
 const TABLE_CONTROL_KEYS: &[&str] = &["excludedColumns"];
 const RELATIONSHIP_CONTROL_KEYS: &[&str] = &["flipped", "name", "normalizedEndpoints"];
-const MEASURE_CONTROL_KEYS: &[&str] = &["table", "name"];
+const MEASURE_CONTROL_KEYS: &[&str] = &["table", "name", "tableIndex"];
 const COLUMN_CONTROL_KEYS: &[&str] = &["dataType", "sourceColumn"];
 
 type ConvertedDatasets = (Vec<Value>, HashMap<String, HashSet<String>>, Vec<Value>);
@@ -109,7 +109,8 @@ pub fn convert_ossie_to_semantic_model_with_bindings(
         tables.extend(excluded.iter().cloned());
     }
     let mut seen_measures = HashMap::new();
-    apply_dataset_metrics(&mut tables, datasets, &mut seen_measures)?;
+    let mut positions: HashMap<(usize, String), usize> = HashMap::new();
+    apply_dataset_metrics(&mut tables, datasets, &mut seen_measures, &mut positions)?;
     apply_measures(
         &mut tables,
         document
@@ -119,7 +120,9 @@ pub fn convert_ossie_to_semantic_model_with_bindings(
             .unwrap_or_default(),
         &mut seen_measures,
         None,
+        &mut positions,
     )?;
+    restore_measure_order(&mut tables, &positions);
     restore_excluded_measures(
         &mut tables,
         stash
@@ -654,6 +657,7 @@ fn apply_dataset_metrics(
     tables: &mut [Value],
     datasets: &[Value],
     seen: &mut HashMap<String, String>,
+    positions: &mut HashMap<(usize, String), usize>,
 ) -> Result<()> {
     for dataset in datasets {
         let metrics = dataset
@@ -669,9 +673,36 @@ fn apply_dataset_metrics(
             metrics,
             seen,
             dataset.get("name").and_then(Value::as_str),
+            positions,
         )?;
     }
     Ok(())
+}
+
+fn restore_measure_order(tables: &mut [Value], positions: &HashMap<(usize, String), usize>) {
+    for (table_index, table) in tables.iter_mut().enumerate() {
+        let Some(measures) = table.get_mut("measures").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        let slots: Vec<usize> = measures
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, measure)| {
+                let name = measure.get("name").and_then(Value::as_str)?;
+                positions
+                    .contains_key(&(table_index, name.to_string()))
+                    .then_some(slot)
+            })
+            .collect();
+        let mut ordered: Vec<Value> = slots.iter().map(|slot| measures[*slot].clone()).collect();
+        ordered.sort_by_key(|measure| {
+            let name = measure.get("name").and_then(Value::as_str).unwrap_or("");
+            positions[&(table_index, name.to_string())]
+        });
+        for (slot, measure) in slots.into_iter().zip(ordered) {
+            measures[slot] = measure;
+        }
+    }
 }
 
 fn apply_measures(
@@ -679,6 +710,7 @@ fn apply_measures(
     metrics: Vec<Value>,
     seen: &mut HashMap<String, String>,
     home_table: Option<&str>,
+    positions: &mut HashMap<(usize, String), usize>,
 ) -> Result<()> {
     for metric in metrics {
         if metric.get("name").and_then(Value::as_str).is_none() {
@@ -812,6 +844,9 @@ fn apply_measures(
             .as_array_mut()
             .unwrap();
         measures.push(Value::Object(measure));
+        if let Some(index) = stash.get("tableIndex").and_then(Value::as_u64) {
+            positions.insert((table_index, exported_name.clone()), index as usize);
+        }
         let origin = if let Some(home) = home_table {
             format!("dataset-scoped metric '{home}.{measure_name}'")
         } else {

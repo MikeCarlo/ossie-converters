@@ -19,7 +19,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess
@@ -99,17 +98,28 @@ def _assert_same(case, python_out, rust_out, python_warn, rust_warn, python_bin)
         return
     assert python_out is not None and rust_out is not None
     if case.get("output_kind") == "directory" or case.get("pbip"):
+        _assert_same_tree(python_out, rust_out, case["id"])
         python_model = _reimport(python_bin, _semantic_model(python_out))
         rust_model = _reimport(python_bin, _semantic_model(rust_out))
         assert python_model == rust_model, f"{case['id']} PBIP reimport differs"
         return
-    if python_out.suffix == ".bim" or rust_out.suffix == ".bim":
-        left = json.loads(python_out.read_text(encoding="utf-8"))
-        right = json.loads(rust_out.read_text(encoding="utf-8"))
-    else:
-        left = yaml.safe_load(python_out.read_text(encoding="utf-8"))
-        right = yaml.safe_load(rust_out.read_text(encoding="utf-8"))
-    assert left == right, f"{case['id']} output differs"
+    python_bytes = python_out.read_bytes()
+    rust_bytes = rust_out.read_bytes()
+    assert python_bytes == rust_bytes, f"{case['id']} output is not byte-identical"
+
+
+def _assert_same_tree(python_out: Path, rust_out: Path, case_id: str) -> None:
+    python_files = sorted(
+        path.relative_to(python_out) for path in python_out.rglob("*") if path.is_file()
+    )
+    rust_files = sorted(
+        path.relative_to(rust_out) for path in rust_out.rglob("*") if path.is_file()
+    )
+    assert python_files == rust_files, f"{case_id} PBIP file list differs"
+    for relative in python_files:
+        assert (python_out / relative).read_bytes() == (rust_out / relative).read_bytes(), (
+            f"{case_id} {relative} is not byte-identical"
+        )
 
 
 def _semantic_model(folder: Path) -> Path:

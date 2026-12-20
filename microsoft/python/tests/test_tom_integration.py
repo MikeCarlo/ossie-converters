@@ -77,9 +77,16 @@ def test_a_split_pbip_imports_an_inline_table(input_path, translate_dax, tmp_pat
         },
     }
     if translate_dax:
-        expected["Total IDs"]["sql"] = "SUM(Orders.id)"
-        expected["ID Ccount"]["sql"] = "COUNT(Orders.id)"
-    metrics = {metric["name"]: metric["expression"] for metric in document["metrics"]}
+        # A measure that reads only its own table is a metric of that dataset,
+        # with fields written by single-part name.
+        expected["Total IDs"]["sql"] = "SUM(id)"
+        expected["ID Ccount"]["sql"] = "COUNT(id)"
+        metrics = {
+            metric["name"]: metric["expression"] for metric in document["datasets"][0]["metrics"]
+        }
+        assert "metrics" not in document
+    else:
+        metrics = {metric["name"]: metric["expression"] for metric in document["metrics"]}
     assert metrics == expected
 
     output = tmp_path / "model.yaml"

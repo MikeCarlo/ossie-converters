@@ -252,13 +252,20 @@ pub fn read_stash(obj: &Value) -> Result<Map<String, Value>> {
         if ext.get("vendor_name").and_then(Value::as_str) != Some(VENDOR) {
             continue;
         }
-        let Some(data) = ext.get("data").and_then(Value::as_object) else {
+        let Some(raw) = ext.get("data").and_then(Value::as_object) else {
             return Err(ConversionError(format!(
                 "{VENDOR} nonportable_extensions data must be an object"
             )));
         };
-        let mut data = data.clone();
-        let version = data.remove("_v").unwrap_or(json!(STASH_VERSION));
+        let mut data = Map::new();
+        let mut version = json!(STASH_VERSION);
+        for (key, value) in raw {
+            if key == "_v" {
+                version = value.clone();
+            } else {
+                data.insert(key.clone(), value.clone());
+            }
+        }
         let Some(version) = version.as_i64() else {
             return Err(ConversionError(format!(
                 "{VENDOR} nonportable_extensions data has a non-integer version '_v': {version}"
@@ -406,6 +413,22 @@ pub fn make_translated_expression(sql: &str, dax_expression: &str) -> Value {
     })
 }
 
+/// Remove a key without moving the keys that follow it. `Map::remove` swaps the
+/// last entry into the gap, which changes the Power BI stash order and the YAML.
+pub fn shift_remove(map: &mut Map<String, Value>, key: &str) -> Option<Value> {
+    let mut removed = None;
+    let mut kept = Map::new();
+    for (name, value) in map.iter() {
+        if name == key {
+            removed = Some(value.clone());
+        } else {
+            kept.insert(name.clone(), value.clone());
+        }
+    }
+    *map = kept;
+    removed
+}
+
 pub fn passthrough(obj: &Map<String, Value>, consumed: &[&str]) -> Map<String, Value> {
     obj.iter()
         .filter(|(key, value)| {
@@ -433,7 +456,7 @@ pub fn lift_extended_metadata(
     if let Some(raw) = stash.get("isHidden").cloned() {
         if let Some(flag) = raw.as_bool() {
             metadata.insert("hidden".into(), json!(flag));
-            stash.remove("isHidden");
+            shift_remove(stash, "isHidden");
         } else {
             warn(
                 scope,
@@ -449,7 +472,7 @@ pub fn lift_extended_metadata(
                     json!(folder.split(';').collect::<Vec<_>>()),
                 );
             }
-            stash.remove("displayFolder");
+            shift_remove(stash, "displayFolder");
         } else {
             warn(
                 scope,
@@ -471,7 +494,7 @@ pub fn lift_extended_metadata(
             });
             if let Some(mapped) = mapped {
                 metadata.insert("default_aggregation".into(), json!(mapped));
-                stash.remove("summarizeBy");
+                shift_remove(stash, "summarizeBy");
             } else if raw.as_str() == Some("default") {
                 warn(
                     scope,
@@ -531,7 +554,7 @@ fn lift_enum_annotation(
                 let mut remaining = annotations;
                 remaining.remove(index);
                 if remaining.is_empty() {
-                    stash.remove("annotations");
+                    shift_remove(stash, "annotations");
                 } else {
                     stash.insert("annotations".into(), Value::Array(remaining));
                 }

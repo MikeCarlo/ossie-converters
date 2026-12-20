@@ -67,3 +67,12 @@ cases:
     command: import
     input_from: sales-bim-export
     output_kind: file
+  - id: dax-features-import
+    command: import
+    input: dax_features.bim
+    output_kind: file
+    translate_dax: true
+  - id: dax-features-export
+    command: export
+    input_from: dax-features-import
+    output_kind: file
