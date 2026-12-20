@@ -152,14 +152,22 @@ jobs:
         working-directory: microsoft/rust
         run: cargo build --locked
 
+      - name: Set up .NET 10 LTS
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+
       - name: Sync Python converter
         working-directory: microsoft/python
-        run: uv sync --locked
+        run: |
+          uv sync --locked --extra tom
+          uv run python scripts/restore_tom.py
 
       - name: Python versus Rust parity
         working-directory: microsoft/python
         env:
           REQUIRE_PARITY: "1"
+          REQUIRE_TMDL_PARITY: "1"
           OSSIE_MICROSOFT_RS: ${{ github.workspace }}/microsoft/rust/target/debug/ossie-microsoft-rs
         run: uv run pytest tests/test_parity.py
 
