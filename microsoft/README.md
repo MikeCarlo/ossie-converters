@@ -24,6 +24,22 @@ semantic model. Power BI output is available as a TMSL `model.bim` mapping, a TM
 document, or the split TMDL semantic model folder of a Power BI project (PBIP). The
 conversion is offline and requires no Power BI or Fabric connection.
 
+## Layout
+
+This converter ships as sibling language ports that share one fixture suite:
+
+```
+microsoft/
+  README.md
+  fixtures/     shared inputs and CLI cases for Python and Rust
+  python/       reference Python package (`ossie-microsoft`)
+  rust/         Rust port (`ossie-microsoft-rs`)
+```
+
+Python remains the reference implementation. The Rust CLI accepts the same
+`import` and `export` commands and is checked against Python on every shared
+fixture case.
+
 The converter targets Ossie `0.3.0.dev0`. Vendor-specific state is stored in
 `nonportable_extensions` entries whose `data` values are structured objects, not
 JSON-encoded strings. To migrate an older document, update `version`, rename
@@ -32,7 +48,7 @@ JSON-encoded strings. To migrate an older document, update `version`, rename
 into an object. Flat inputs with legacy `custom_extensions` or string-valued Power BI
 extension data are rejected on export.
 
-Microsoft tests use a [snapshot of the 0.3 schema](tests/fixtures/ossie-schema-0.3.0.dev0.json)
+Microsoft tests use a [snapshot of the 0.3 schema](fixtures/ossie-schema-0.3.0.dev0.json)
 from [apache/ossie at `0d83b6d`](https://github.com/apache/ossie/blob/0d83b6dcdb5e958756524e91cdc99176821d365f/core-spec/ossie-schema.json).
 That schema defines `extended_metadata`. The revision is the `ref` of the apache/ossie
 checkout in [`converter-microsoft-ci.yml`](../.github/workflows/converter-microsoft-ci.yml).
@@ -57,7 +73,7 @@ when every table is malformed or excluded from the vendor-neutral model.
 ## Installation
 
 ```bash
-cd microsoft
+cd microsoft/python
 uv sync
 ```
 
@@ -442,7 +458,7 @@ including failed output writes, produce an `Error: ...` diagnostic and exit 1.
 | `column.summarizeBy` | field `extended_metadata.default_aggregation` only (not metrics): `sum`, `average`→`avg`, `min`, `max`, `count`, `distinctCount`→`count_distinct`, `none`→`none`. `default` and unknown values are omitted, with a warning, and kept in the stash. On export, `median`, `stddev`, and `variance` have no `summarizeBy` and are omitted with a warning. |
 | column annotation `default_time_granularity` | field `extended_metadata.default_time_granularity`: `day`, `week`, `month`, `quarter`, `year`, `auto`. Written only when present, as `annotation default_time_granularity = month`. A value outside the enum stays in the stash and is reported. |
 | measure annotation `desired_direction` | metric `extended_metadata.desired_direction` (model-level `metrics[]` or dataset-scoped `datasets[].metrics`): `higher_is_better`, `lower_is_better`, `neutral`. Written only when present. A value outside the enum stays in the stash and is reported. |
-| `table.measures[]` | `datasets[].metrics` when the measure aggregates one dataset; otherwise model-root `metrics[]` (`DAX` dialect). Export places each dataset-scoped metric on its declaring table and resolves unqualified SQL names there. Measure names are unique model-wide in Power BI; export renames collisions `_2`, `_3`, … |
+| `table.measures[]` | With `--translate-dax`, a measure whose translation reads only fields of its own table, and aggregates at least one of them, becomes a metric of that dataset (`datasets[].metrics`, fields by single-part name), so targets that carry a dataset's metrics with it, such as a Databricks metric view, receive it. A metric's expression must be an aggregate over the dataset (`relational_semantics.md` 5.1), so a measure that aggregates no field of its table stays in model-root `metrics[]`: a constant such as `Target = 1000000`, and a constant under a filter on its table such as `East Target = CALCULATE(1000000, KEEPFILTERS(Sales[Region] = "East"))`. The columns of a filter condition do not count as fields the measure reads. A translated measure that reads another table, sits on a measure-only table, is named like a field of its table, or reads a field whose name needs quotes in the aggregate or in a filter condition (a reserved word such as `Order`, `Current_Date`, `Null`, compared case-insensitively, or a name with spaces) stays in model-root `metrics[]`, with its `OSSIE_SQL_2026` expression beside the DAX. Such a field is written qualified and quoted there (`Sales."Order"`). A measure that is not translated stays in model-root `metrics[]` with its DAX only (`DAX` dialect). Export places each dataset-scoped metric on its declaring table and resolves unqualified SQL names there. Measure names are unique model-wide in Power BI; export renames collisions `_2`, `_3`, … |
 | `model.relationships[]` | `relationships[]` |
 | `fromCardinality: one` + `toCardinality: one` | `relationships[].cardinality: OneToOne` (other pairs stay in the stash) |
 | everything else | `nonportable_extensions` (vendor `POWER_BI`, object-valued `data`) |
@@ -731,7 +747,14 @@ separately, for example `SUM('Fact Sales'[Gross Sales])` becomes
 Translated: `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNTA` and `DISTINCTCOUNTNOBLANK` over one
 `Table[Column]`; `COUNT` over a typed, non-boolean column; `DISTINCTCOUNT` (BLANK counts as
 one more distinct value, so 1 is added when the column holds a NULL); `MEDIAN`,
-`PERCENTILE.INC` with a literal k, and `STDEV.S` / `VAR.S` over a numeric column (`STDEV.P`
+`PERCENTILE.INC` with a literal k, `STDEV.S` / `VAR.S` over a numeric column, and `AVERAGEA`
+over a numeric or TRUE/FALSE column (Power BI ignores a blank in both: 2 for a number column
+[1, blank, 3], and 1/3 for a Logical column [TRUE, blank, FALSE, FALSE], checked 2026-12-18; the
+boolean form has no ELSE branch, so a blank is skipped); `MINA` and `MAXA` over a numeric or TRUE/FALSE column (DAX counts TRUE as 1 and
+FALSE as 0; `MINA` and `MAXA` skip blanks and are BLANK where no value is usable, as Power BI showed on
+2026-12-18 (the reference's "returns 0" remark for an empty column did not match);
+a text or date column is refused for all three, since DAX counts other text as 0 and reads text by
+its value; `STDEV.P`
 and `VAR.P` are refused: DAX raises an error below two non-blank rows, where SQL's population
 forms return 0 for one row; see [STDEV.P](https://learn.microsoft.com/en-us/dax/stdev-p-function-dax)
 and [VAR.P](https://learn.microsoft.com/en-us/dax/var-p-function-dax)); the X-iterators `SUMX`,
@@ -780,7 +803,11 @@ DAX compares text. `<`, `>` and comparisons of two text values stay DAX. `SUM`, 
 `MAX('Sales'[ShipDate]) > MAX('Sales'[OrderDate])` (dates) or a column without a datatype
 stays DAX. `ROUND(x, d)` is translated as is, since DAX and the spec both round ties half
 away from zero, for a literal `d` of at least 0 (the spec defines `d` as decimal places;
-DAX also accepts a negative `d`). `SUBSTITUTE` and `EXACT` are not translated:
+DAX also accepts a negative `d`). `ROUNDUP(x, d)` is translated for a fixed decimal `x` (a
+`decimal` column) and a literal `d` from 0 to 4, as `CEIL` of the scaled value with a `CASE` for
+the sign: `ROUNDUP([Price], 2)` -> `(CASE WHEN price < 0 THEN -CEIL((0 - price) * 100) ELSE
+CEIL(price * 100) END) / 100`. A whole number or a double is refused, since the reference does
+not settle how DAX rounds a double. `SUBSTITUTE` and `EXACT` are not translated:
 both are case-sensitive in DAX, and whether `REPLACE` or a text comparison is depends on
 the engine's collation, which the spec does not fix.
 
@@ -950,9 +977,19 @@ YEAR(MAX('Sales'[Date]))    ->  refused: a date that may be BLANK
 ## Testing
 
 ```bash
-cd microsoft
+cd microsoft/python
 uv run ruff check .
+uv run ruff format --check .
 uv run pytest --cov
+```
+
+Rust checks run from `microsoft/rust`:
+
+```bash
+cd microsoft/rust
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
 
 Coverage is enforced at 95%. The converter's contract is that every lossy branch reports

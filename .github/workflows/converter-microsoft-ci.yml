@@ -69,32 +69,107 @@ jobs:
           version: "0.12.19"
 
       - name: Sync dependencies
-        working-directory: microsoft
+        working-directory: microsoft/python
         run: |
           uv sync --locked
 
       - name: Lint
-        working-directory: microsoft
+        working-directory: microsoft/python
         run: |
           uv run ruff check .
+          uv run ruff format --check .
 
       - name: Unit Tests
-        working-directory: microsoft
+        working-directory: microsoft/python
         run: |
-          cmp tests/fixtures/ossie-schema-0.3.0.dev0.json ../.ossie-microsoft-spec/core-spec/ossie-schema.json
-          uv run pytest --cov --cov-report=term-missing --cov-report=xml
+          cmp ../fixtures/ossie-schema-0.3.0.dev0.json ../../.ossie-microsoft-spec/core-spec/ossie-schema.json
+          uv run pytest --cov --cov-report=term-missing --cov-report=xml --ignore=tests/test_parity.py
 
       - name: Round trip through the installed CLI
-        working-directory: microsoft
+        working-directory: microsoft/python
         run: |
-          uv run ossie-microsoft import -q -i tests/fixtures/sales_model.bim -o rt.yaml
+          uv run ossie-microsoft import -q -i ../fixtures/sales_model.bim -o rt.yaml
           uv run ossie-microsoft export -q -i rt.yaml -o rt.bim
           test -s rt.yaml && test -s rt.bim
 
       - name: Output validates against the core spec
-        working-directory: microsoft
+        working-directory: microsoft/python
         run: |
-          uv run --script ../.ossie-microsoft-spec/validation/validate.py rt.yaml
+          uv run --script ../../.ossie-microsoft-spec/validation/validate.py rt.yaml
+
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+
+      # GitHub-hosted runners ship rustup; install the stable toolchain with it
+      # instead of a third-party action that the repository action policy rejects.
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          rustup default stable
+
+      - name: Format
+        working-directory: microsoft/rust
+        run: cargo fmt --check
+
+      - name: Clippy
+        working-directory: microsoft/rust
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test
+        working-directory: microsoft/rust
+        run: cargo test
+
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.19"
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Build Rust converter
+        working-directory: microsoft/rust
+        run: cargo build --locked
+
+      - name: Set up .NET 10 LTS
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Sync Python converter
+        working-directory: microsoft/python
+        run: |
+          uv sync --locked --extra tom
+          uv run python scripts/restore_tom.py
+
+      - name: Python versus Rust parity
+        working-directory: microsoft/python
+        env:
+          REQUIRE_PARITY: "1"
+          REQUIRE_TMDL_PARITY: "1"
+          OSSIE_MICROSOFT_RS: ${{ github.workspace }}/microsoft/rust/target/debug/ossie-microsoft-rs
+        run: uv run pytest tests/test_parity.py
 
   tom-structural-validation:
     name: Optional TOM structural validation
@@ -122,12 +197,29 @@ jobs:
           version: "0.12.19"
 
       - name: Install optional TOM dependencies
-        working-directory: microsoft
+        working-directory: microsoft/python
         run: |
           uv sync --locked --extra tom
           uv run python scripts/restore_tom.py
 
       - name: Run TOM structural validation tests
-        working-directory: microsoft
+        working-directory: microsoft/python
         run: |
           uv run pytest tests/test_tom_integration.py -v
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Build Rust converter
+        working-directory: microsoft/rust
+        run: cargo build --locked
+
+      - name: Python versus Rust TMDL and PBIP parity
+        working-directory: microsoft/python
+        env:
+          REQUIRE_PARITY: "1"
+          REQUIRE_TMDL_PARITY: "1"
+          OSSIE_MICROSOFT_RS: ${{ github.workspace }}/microsoft/rust/target/debug/ossie-microsoft-rs
+        run: uv run pytest tests/test_parity.py

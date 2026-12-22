@@ -137,7 +137,7 @@ converters:
     cwd: linkml
     skip: Converts between LinkML schemas and Ossie ontology documents rather than the core semantic-model schema; requires a separate ontology matrix.
   microsoft:
-    cwd: microsoft
+    cwd: microsoft/python
     toolchain: uv
     prepare: [uv, sync, --locked, --no-dev]
     import: [uv, run, --no-sync, ossie-microsoft, import, -i, '{input}', -o, '{output}']
@@ -145,7 +145,7 @@ converters:
     native_format: microsoft
     output: file
     fixtures:
-      sales: microsoft/tests/fixtures/sales_model.bim
+      sales: microsoft/fixtures/sales_model.bim
   nvidia:
     cwd: nvidia
     toolchain: uv

@@ -1,0 +1,110 @@
+{
+  "name": "dax_features",
+  "compatibilityLevel": 1702,
+  "model": {
+    "culture": "en-US",
+    "tables": [
+      {
+        "name": "Sales",
+        "columns": [
+          {
+            "name": "Amount",
+            "dataType": "decimal",
+            "sourceColumn": "amount",
+            "isNullable": false
+          },
+          {
+            "name": "Qty",
+            "dataType": "int64",
+            "sourceColumn": "qty"
+          },
+          {
+            "name": "Paid",
+            "dataType": "boolean",
+            "sourceColumn": "paid"
+          },
+          {
+            "name": "Rounded Amount",
+            "type": "calculated",
+            "dataType": "double",
+            "expression": "ROUNDUP(Sales[Amount], 2)"
+          },
+          {
+            "name": "Even Amount",
+            "type": "calculated",
+            "dataType": "double",
+            "expression": "EVEN(Sales[Amount])"
+          }
+        ],
+        "measures": [
+          {
+            "name": "Total Amount",
+            "expression": "SUM(Sales[Amount])"
+          },
+          {
+            "name": "Average Amount",
+            "expression": "AVERAGEA(Sales[Amount])"
+          },
+          {
+            "name": "Min Amount",
+            "expression": "MINA(Sales[Amount])"
+          },
+          {
+            "name": "Max Amount",
+            "expression": "MAXA(Sales[Amount])"
+          },
+          {
+            "name": "Average Paid",
+            "expression": "AVERAGEA(Sales[Paid])"
+          },
+          {
+            "name": "Even Total",
+            "expression": "EVEN(SUM(Sales[Amount]))"
+          },
+          {
+            "name": "Even Blank",
+            "expression": "EVEN(BLANK())"
+          },
+          {
+            "name": "Paid Quantity",
+            "expression": "CALCULATE(SUM(Sales[Qty]), KEEPFILTERS(Sales[Paid] = TRUE()))"
+          },
+          {
+            "name": "Cross Total",
+            "expression": "SUM(Sales[Amount]) + SUM(Other[Amount])"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Sales",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": "let Source = Sql.Database(\"server\", \"db\") in Source"
+            }
+          }
+        ]
+      },
+      {
+        "name": "Other",
+        "columns": [
+          {
+            "name": "Amount",
+            "dataType": "decimal",
+            "sourceColumn": "amount"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Other",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": "let Source = Sql.Database(\"server\", \"db\") in Source"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

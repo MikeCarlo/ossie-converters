@@ -1,0 +1,78 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# Shared CLI cases for the Python and Rust Microsoft converters.
+# Paths are relative to this fixtures directory. `input_from` names an
+# earlier case whose output is the input of this case.
+
+cases:
+  - id: sales-bim-import
+    command: import
+    input: sales_model.bim
+    output_kind: file
+  - id: sales-bim-export
+    command: export
+    input_from: sales-bim-import
+    output_kind: file
+  - id: sales-bim-import-translate-dax
+    command: import
+    input: sales_model.bim
+    output_kind: file
+    translate_dax: true
+  - id: sales-bim-export-from-translated
+    command: export
+    input_from: sales-bim-import-translate-dax
+    output_kind: file
+  - id: sales-tmdl-import
+    command: import
+    input: sales_model.tmdl
+    output_kind: file
+    requires_tmdl: true
+  - id: sales-tmdl-import-translate-dax
+    command: import
+    input: sales_model.tmdl
+    output_kind: file
+    translate_dax: true
+    requires_tmdl: true
+  - id: snowflake-0-1-1-export
+    command: export
+    input: snowflake_semantic_view_0_1_1.yaml
+    output_kind: file
+  - id: mini-pbip-import
+    command: import
+    input: mini-pbip/mini.pbip
+    output_kind: file
+    requires_tmdl: true
+  - id: mini-pbip-export
+    command: export
+    input_from: mini-pbip-import
+    output_kind: directory
+    pbip: true
+    requires_tmdl: true
+  - id: sales-round-trip-import
+    command: import
+    input_from: sales-bim-export
+    output_kind: file
+  - id: dax-features-import
+    command: import
+    input: dax_features.bim
+    output_kind: file
+    translate_dax: true
+  - id: dax-features-export
+    command: export
+    input_from: dax-features-import
+    output_kind: file
