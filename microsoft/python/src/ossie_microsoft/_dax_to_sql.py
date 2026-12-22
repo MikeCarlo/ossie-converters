@@ -300,11 +300,10 @@ What is refused (and why, so the refusal is defensible)
   datetime, and ``HOUR`` / ``MINUTE`` / ``SECOND`` between date-only values.
   Date arithmetic and comparisons (``[Date] + 1``), ``EDATE`` of a datetime, a time of day
   or a timestamp with a time zone, and a date that may be BLANK.
-* ``ROUND``: DAX breaks ties half away from zero, and the spec's ``ROUND`` does not say how
-  ties are broken. ``CEILING`` / ``FLOOR`` (rounding to a multiple of a significance), and
-  ``ROUNDUP`` over a value that is not a fixed decimal, or with a ``d`` that is not an
-  integer literal from 0 to 4: later tiers. A math function over a value that may be BLANK,
-  except ``EVEN`` and ``ODD``, which are translated for one (see above).
+* ``CEILING`` / ``FLOOR`` (rounding to a multiple of a significance), and ``ROUNDUP`` over a
+  value that is not a fixed decimal, or with a ``d`` that is not an integer literal from 0 to
+  4: later tiers. A math function over a value that may be BLANK, except ``EVEN`` and
+  ``ODD``, which are translated for one (see above).
 * Every other function, with the reason ``_dax_catalog`` records for it (a later
   tier of this converter, a feature the specification does not define yet, or no
   portable form at all), unless a refusal table here gives it a more specific one:

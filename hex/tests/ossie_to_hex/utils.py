@@ -33,6 +33,7 @@ from ossie import (
     OssieNonportableExtension,
     OssieRelationship,
     OssieSemanticModel,
+    OssieSource,
 )
 
 
@@ -75,6 +76,7 @@ class Quick:
         *,
         description: str | None = None,
         label: str | None = None,
+        display_name: str | None = None,
         dimension: OssieDimension | None = None,
         extended_metadata: OssieFieldExtendedMetadata | None = None,
         ai_context: OssieAIContext | None = None,
@@ -86,6 +88,7 @@ class Quick:
             expression=Quick.expression(expression),
             dimension=dimension,
             label=label,
+            display_name=display_name,
             description=description,
             extended_metadata=extended_metadata,
             ai_context=ai_context,
@@ -95,7 +98,7 @@ class Quick:
     @staticmethod
     def dataset(
         name: str,
-        source: str,
+        source: OssieSource,
         fields: list[tuple[str, str, list[tuple[str, str]] | str]],
         *,
         description: str | None = None,
@@ -125,6 +128,7 @@ class Quick:
         expression: list[tuple[str, str]] | str,
         *,
         description: str | None = None,
+        display_name: str | None = None,
         extended_metadata: OssieMetricExtendedMetadata | None = None,
         ai_context: OssieAIContext | None = None,
         nonportable_extensions: list[OssieNonportableExtension] | None = None,
@@ -133,6 +137,7 @@ class Quick:
             name=name,
             datatype=Quick.datatype(datatype) if datatype else None,
             expression=Quick.expression(expression),
+            display_name=display_name,
             description=description,
             extended_metadata=extended_metadata,
             ai_context=ai_context,
